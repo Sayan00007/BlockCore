@@ -1,0 +1,38 @@
+# Build artifacts
+build/
+cmake-build-*/
+out/
+
+# IDE / Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+
+# Git
+.git/
+.gitignore
+.gitmodules
+
+# Documentation
+*.md
+LICENSE
+docs/
+
+# Docker build context exclusions
+docker-compose*.yml
+Dockerfile*
+.dockerignore
+
+# CI/CD
+.github/
+.gitlab-ci.yml
+
+# Logs and data
+*.log
+data/

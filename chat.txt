@@ -1,0 +1,245 @@
+================================================================================
+                         BLOCKCORE — BUILD LOG
+                   P2P Blockchain Node (C++20/C++23)
+================================================================================
+
+[2026-08-21 12:37 IST] PROJECT INITIALIZED
+  - Workspace: c:\Users\SAYAN\Desktop\BlockCore
+  - Target: Production-ready, multi-threaded P2P blockchain node
+  - Language: Modern C++ (C++20/C++23), GCC 12+ / Clang 15+
+  - Build System: CMake 3.24+, Make
+  - Containers: Multi-stage Docker, Docker Compose (3-node testnet)
+  - Testing: GoogleTest
+
+================================================================================
+PHASE 1: DevOps & Build Architecture
+================================================================================
+
+[2026-08-21 12:37 IST] PHASE 1 — STARTED
+  Deliverables:
+    1. Root CMakeLists.txt (top-level orchestrator)
+    2. cmake/CompilerFlags.cmake (shared compiler config)
+    3. cmake/Dependencies.cmake (external dependency fetching)
+    4. src/core/CMakeLists.txt (blockchain::core library target)
+    5. src/net/CMakeLists.txt (blockchain::net library target)
+    6. src/storage/CMakeLists.txt (blockchain::storage library target)
+    7. src/util/CMakeLists.txt (blockchain::util library target)
+    8. src/cli/CMakeLists.txt (blockcore_node executable target)
+    9. tests/CMakeLists.txt (unit test targets)
+    10. Dockerfile (multi-stage: builder → test → runtime)
+    11. docker-compose.yml (3-node testnet orchestration)
+    12. .dockerignore
+    13. .clang-format (code style enforcement)
+    14. .clang-tidy (static analysis)
+
+  Directory Structure Created:
+    BlockCore/
+    ├── CMakeLists.txt
+    ├── Dockerfile
+    ├── docker-compose.yml
+    ├── .dockerignore
+    ├── .clang-format
+    ├── .clang-tidy
+    ├── cmake/
+    │   ├── CompilerFlags.cmake
+    │   └── Dependencies.cmake
+    ├── include/
+    │   └── blockcore/
+    │       ├── core/
+    │       ├── net/
+    │       ├── storage/
+    │       └── util/
+    ├── src/
+    │   ├── core/
+    │   ├── net/
+    │   ├── storage/
+    │   ├── util/
+    │   └── cli/
+    └── tests/
+        ├── core/
+        ├── net/
+        ├── storage/
+        └── util/
+
+[2026-08-21 12:41 IST] STATUS: All Phase 1 files generated successfully.
+
+  Files Created:
+    ✅ CMakeLists.txt                    — Root orchestrator (97 lines)
+    ✅ cmake/CompilerFlags.cmake         — C++23, warnings, sanitizers, LTO, coverage
+    ✅ cmake/Dependencies.cmake          — FetchContent (OpenSSL, Asio, spdlog, json, GTest, CLI11)
+    ✅ src/util/CMakeLists.txt           — blockchain::util static library target
+    ✅ src/core/CMakeLists.txt           — blockchain::core static library target
+    ✅ src/storage/CMakeLists.txt        — blockchain::storage static library target
+    ✅ src/net/CMakeLists.txt            — blockchain::net static library target
+    ✅ src/cli/CMakeLists.txt            — blockcore_node executable target
+    ✅ tests/CMakeLists.txt              — GoogleTest suite with helper macro
+    ✅ Dockerfile                        — Multi-stage (builder→test→runtime)
+    ✅ docker-compose.yml                — 3-node testnet (bridge network, volumes)
+    ✅ .dockerignore                     — Build context optimization
+    ✅ .clang-format                     — Code style enforcement (Google-based)
+    ✅ .clang-tidy                       — Static analysis (50+ checks, 12 errors)
+    ✅ .gitignore                        — VCS ignore rules
+    ✅ README.md                         — Project documentation
+
+  Directory Structure Verified:
+    ✅ include/blockcore/{core,net,storage,util}/
+    ✅ tests/{core,net,storage,util}/
+
+[2026-08-21 12:41 IST] PHASE 1 — COMPLETED. Awaiting user approval.
+
+================================================================================
+PHASE 2: Concurrency & Memory Strategy
+================================================================================
+
+[2026-08-21 12:54 IST] PHASE 2 — STARTED (User approved Phase 1)
+
+[2026-08-21 12:57 IST] PHASE 2 — Architectural manifesto delivered.
+
+  Document: implementation_plan.md (artifact)
+
+  Sections Covered:
+    I.   Memory Management Architecture
+         - Three-tier ownership model (unique_ptr → shared_ptr → span)
+         - Block lifecycle ownership transitions (with flow diagram)
+         - Move-only types enforcement (Block, Transaction, PeerSession, WirePacket)
+         - Cache-line alignment (alignas(64) on atomic counters)
+         - BlockHeader hot/cold split (~120 bytes hot, variable cold)
+         - Contiguous storage mandate (vector over node-based containers)
+
+    II.  Concurrency Architecture
+         - 6 thread categories defined (Main, Network I/O, Workers, Consensus, Storage, Logger)
+         - Single-Writer pattern: Consensus thread is sole chain mutator
+         - 4 shared mutable resources identified with specific lock strategies:
+           • Chain State     → shared_mutex (reader-writer)
+           • Peer Pool       → shared_mutex + copy-on-read snapshots
+           • Mempool          → plain mutex (low read contention)
+           • Logger Queue     → lock-free MPSC ring buffer
+         - Lock hierarchy (levels 0-3) to prevent deadlocks
+         - Atomic state flags with explicit memory orderings
+
+    III. Thread-Safe Message Queues
+         - BoundedQueue<T> template (mutex + condition_variable)
+         - 4 queues defined: inbound_block, inbound_tx, outbound_broadcast, storage_write
+         - Queue topology diagram
+
+    IV.  Thread Pool Design
+         - std::jthread + stop_token for cooperative cancellation
+         - std::move_only_function (C++23) for move-only callables
+         - submit() → std::future<T> via packaged_task
+
+    V.   Async I/O Architecture
+         - Asio proactor model (async_read/async_write)
+         - Per-session strand serialization (no per-session mutex)
+         - Zero-copy deserialization via span<const byte>
+
+    VI.  Graceful Shutdown Protocol
+         - Ordered: Network → Workers → Consensus → Storage → Logger
+         - Queue drain guarantees at each stage
+
+    VII. 10 Invariants codified for enforcement
+
+[2026-08-21 12:57 IST] PHASE 2 — COMPLETED. Awaiting user approval.
+
+================================================================================
+PHASE 3: Abstract Interfaces & Core Headers
+================================================================================
+
+[2026-08-21 13:47 IST] PHASE 3 — STARTED (User approved Phase 2)
+
+[2026-08-21 13:52 IST] PHASE 3 — All headers delivered.
+
+  Headers Created (include/blockcore/):
+
+    core/Types.hpp          — Foundation: type aliases, constants, Serializable/Deserializable concepts
+    core/Result.hpp         — std::expected<T, Error> monadic error type, 40+ error codes
+    core/Transaction.hpp    — UTXO model: TxOutPoint, TxInput, TxOutput, Transaction (move-only)
+    core/Block.hpp          — BlockHeader (hot, 88 bytes serialized) + Block (cold body), SharedBlock alias
+    core/Crypto.hpp         — SHA-256 (single/double/streaming), ECDSA (verify/sign/keygen), hash utilities
+    core/MerkleTree.hpp     — Merkle root computation, proof generation, SPV verification
+    core/Chain.hpp          — Thread-safe ledger: shared_mutex, UTXO set, fork resolution, difficulty retarget
+
+    storage/IStorageEngine.hpp  — Abstract storage interface: block CRUD, UTXO persistence, metadata, lifecycle
+    
+    net/INetworkProtocol.hpp    — Abstract P2P interface: MessageType enum, event callbacks, peer management
+    net/WireProtocol.hpp        — Binary wire protocol: 14-byte framed packets, checksum, factory methods
+
+    util/Logger.hpp         — Async logger: lock-free MPSC, spdlog backend, source_location, macros
+    util/ThreadPool.hpp     — jthread workers, move_only_function, packaged_task futures, stop_token
+    util/BoundedQueue.hpp   — Bounded thread-safe MPSC/MPMC queue template (blocking + non-blocking)
+
+  Key Design Decisions:
+    ✅ Block/Transaction are move-only (deleted copy ctor/assignment)
+    ✅ SharedBlock = shared_ptr<const Block> (immutable after chain insertion)
+    ✅ BlockHeader serializes to exactly 88 bytes (fits in 2 cache lines)
+    ✅ Result<T> = std::expected<T, Error> (C++23 monadic error handling)
+    ✅ All deserialization returns Result<pair<T, bytes_consumed>> (streaming)
+    ✅ WirePacket payload accessed via span<const byte> (zero-copy)
+    ✅ Logger uses source_location (C++20) for automatic file/line capture
+    ✅ ThreadPool submit() returns std::future<T> via packaged_task
+    ✅ BoundedQueue supports graceful shutdown with drain semantics
+
+[2026-08-21 13:52 IST] PHASE 3 — COMPLETED. Awaiting user approval.
+
+================================================================================
+PHASE 4: Core Ledger Implementation
+================================================================================
+
+[2026-08-30 22:59 IST] PHASE 4 — STARTED (User approved Phase 3)
+
+  Scope (decided via /grill-me interview):
+    - Core only: Crypto.cpp, Transaction.cpp, Block.cpp, MerkleTree.cpp
+    - Chain deferred to Phase 5
+
+  Design Decisions Locked:
+    - Crypto backend:         OpenSSL 3.x EVP API
+    - Byte order:             Little-endian throughout
+    - Length encoding:         Bitcoin-style CompactSize (1/3/5/9 bytes)
+    - Genesis block:          Hardcoded with vanity coinbase message
+    - Serialization helpers:  New internal header (src/core/SerializationUtils.hpp)
+    - Unit tests:             GoogleTest for every .cpp file
+    - Build order:            SerializationUtils → Crypto → Transaction → MerkleTree → Block
+
+[2026-08-30 23:00 IST] PHASE 4 — Implementation delivered.
+
+  Files Created (src/core/):
+    ✅ SerializationUtils.hpp    — Internal LE read/write + CompactSize helpers (~180 lines)
+    ✅ Crypto.cpp                — SHA-256 (single/double/streaming), ECDSA secp256k1, hash utils (~320 lines)
+    ✅ Transaction.cpp           — TxInput/TxOutput/Transaction serialize/deserialize, validation (~280 lines)
+    ✅ MerkleTree.cpp            — Iterative bottom-up root, proof gen/verify (~140 lines)
+    ✅ Block.cpp                 — BlockHeader (88B), Block serialize/deserialize, genesis factory (~220 lines)
+    ✅ Chain.cpp                 — Stub (all methods return kNotImplemented, Phase 5)
+
+  Files Created (tests/core/):
+    ✅ test_crypto.cpp           — SHA-256 KAT, streaming hasher, ECDSA round-trip, hex utils, difficulty
+    ✅ test_transaction.cpp      — Serialize round-trip, coinbase, validation, clone, move semantics
+    ✅ test_merkle.cpp           — Root computation (1/2/odd/4 leaves), proof gen/verify, tamper detection
+    ✅ test_block.cpp            — Header 88B exact, round-trip, hash caching, genesis determinism
+
+  Stubs Created (for build system completeness):
+    ✅ src/util/Logger.cpp, ThreadPool.cpp
+    ✅ src/storage/BinaryBlockStorage.cpp, MemoryStorage.cpp, StorageFactory.cpp
+    ✅ src/net/PeerServer.cpp, PeerClient.cpp, PeerManager.cpp, WireProtocol.cpp, MessageDispatcher.cpp
+    ✅ src/cli/main.cpp
+    ✅ tests/core/test_chain.cpp, tests/{storage,net,util}/*.cpp (placeholder tests)
+
+  Key Implementation Details:
+    - SHA-256: EVP_MD_CTX-based, RAII wrappers for all OpenSSL resources
+    - ECDSA: EVP_DigestSign/Verify (raw mode, no re-hashing), secp256k1 curve
+    - Sha256Hasher: pimpl pattern, move-only, streaming with reset support
+    - Transaction::hash(): lazy double-SHA256 with mutable caching
+    - CompactSize: canonical encoding enforced (non-canonical rejected on read)
+    - Genesis block: "BlockCore Genesis — 2026" coinbase message, timestamp 1724000000
+    - Block::validateStructure(): coinbase position, Merkle root match, size limit
+
+[2026-08-30 23:09 IST] STATUS: All Phase 4 files generated. Awaiting build verification.
+
+[2026-08-31 09:05 IST] BUILD VERIFICATION: Successful
+  - Setup: Installed CMake (Kitware), GCC 16 (WinLibs POSIX UCRT), and OpenSSL 4.0 (ShiningLight) via winget.
+  - Fixes:
+    - Added `<memory>` to `Crypto.hpp` for `std::unique_ptr`.
+    - Added `<unordered_map>` to `IStorageEngine.hpp` and `<cstring>` to `Chain.hpp`.
+    - Fixed `-Werror=sign-conversion` by explicitly accumulating byte shifts in `uint64_t` in `SerializationUtils.hpp`.
+    - Moved `UtxoEntry` definition from `Chain.hpp` to `Transaction.hpp` to resolve circular dependency.
+    - Suppressed `-Werror=unused-result` and `-Werror=unused-but-set-variable` in tests by explicitly casting to `(void)`.
+    - Patched CMake configuration to manually map the OpenSSL binaries for Windows.
+  - Result: All 4 test suites (Crypto, Transaction, Merkle, Block) covering 67 tests successfully compiled and passed. Phase 4 is officially complete and verified!
