@@ -34,12 +34,31 @@
 #include <unordered_map>
 #include <vector>
 #include <cstring>
+#include <deque>
+
+// Hash256Hash is now defined in Types.hpp
 
 namespace blockchain::core {
 
-// Forward declarations
+// ==============================================================================
+// Constants & Forward declarations
+// ==============================================================================
+
 class IStorageEngine;  // Defined in storage module
 
+/// Network consensus parameters
+constexpr BlockHeight kRetargetInterval = 10;   ///< Retarget every 10 blocks (dev friendly)
+constexpr std::uint32_t kTargetSpacing = 10;    ///< 10 seconds per block (dev friendly)
+constexpr std::size_t kMaxReorgDepth = 100;     ///< Maximum allowed reorganization depth
+
+// ==============================================================================
+// Undo Block — Stores spent UTXOs for fast rollback during reorganization
+// ==============================================================================
+
+struct UndoBlock {
+    Hash256 block_hash;
+    std::vector<std::pair<TxOutPoint, UtxoEntry>> spent_utxos;
+};
 
 // ==============================================================================
 // Chain Event Callbacks
@@ -153,14 +172,16 @@ private:
     std::vector<SharedBlock> blocks_;
 
     /// Hash → Block lookup (O(1) retrieval by hash)
-    std::unordered_map<Hash256, SharedBlock, TxOutPointHash> block_index_;
-    // Note: reusing TxOutPointHash is temporary; will define Hash256Hash
+    std::unordered_map<Hash256, SharedBlock, Hash256Hash> block_index_;
 
     /// Active UTXO set
     std::unordered_map<TxOutPoint, UtxoEntry, TxOutPointHash> utxo_set_;
 
+    /// Undo data for the last kMaxReorgDepth blocks
+    std::deque<UndoBlock> undo_blocks_;
+
     /// Orphan blocks waiting for their parent
-    std::unordered_map<Hash256, std::unique_ptr<Block>, TxOutPointHash> orphan_blocks_;
+    std::unordered_map<Hash256, std::unique_ptr<Block>, Hash256Hash> orphan_blocks_;
 
     // --- Atomic fast-path reads (no lock needed) ---
     alignas(64) std::atomic<BlockHeight> chain_height_{0};
@@ -177,11 +198,11 @@ private:
     /// Validate PoW: hash meets difficulty target
     [[nodiscard]] auto validatePoW(const Block& block) const -> VoidResult;
 
-    /// Apply a block's transactions to the UTXO set
-    [[nodiscard]] auto applyBlockToUtxo(const Block& block, BlockHeight height) -> VoidResult;
+    /// Apply a block's transactions to the UTXO set and return the UndoBlock
+    [[nodiscard]] auto applyBlockToUtxo(const Block& block, BlockHeight height) -> Result<UndoBlock>;
 
-    /// Revert a block's transactions from the UTXO set (for fork rollback)
-    [[nodiscard]] auto revertBlockFromUtxo(const Block& block) -> VoidResult;
+    /// Revert a block's transactions from the UTXO set (for fork rollback) using the UndoBlock
+    [[nodiscard]] auto revertBlockFromUtxo(const Block& block, const UndoBlock& undo_data) -> VoidResult;
 
     /// Attempt to resolve orphan blocks after a new block is accepted
     void resolveOrphans(const Hash256& parent_hash);
@@ -192,20 +213,3 @@ private:
 
 }  // namespace blockchain::core
 
-// ==============================================================================
-// Hash256 hash function (for use in unordered containers)
-// ==============================================================================
-
-namespace blockchain {
-
-struct Hash256Hash {
-    auto operator()(const Hash256& hash) const noexcept -> std::size_t {
-        // Use first 8 bytes of the 32-byte hash as the bucket hash
-        // SHA-256 output has excellent distribution; no further mixing needed
-        std::size_t result = 0;
-        std::memcpy(&result, hash.data(), sizeof(result));
-        return result;
-    }
-};
-
-}  // namespace blockchain

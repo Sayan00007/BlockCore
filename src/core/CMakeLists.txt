@@ -12,6 +12,8 @@ target_sources(blockcore_core
         Chain.cpp
         Crypto.cpp
         MerkleTree.cpp
+        Mempool.cpp
+        Miner.cpp
 )
 
 target_include_directories(blockcore_core

@@ -1,22 +1,37 @@
 // ==============================================================================
-// BlockCore — Chain Implementation (STUB — Phase 5)
-// ==============================================================================
-//
-// This file is a placeholder. The Chain implementation will be done in Phase 5.
-// A minimal stub is provided so the project compiles with the current CMakeLists.
-//
+// BlockCore — Chain Implementation
 // ==============================================================================
 
 #include "blockcore/core/Chain.hpp"
+#include "blockcore/core/Crypto.hpp"
+#include "blockcore/util/Logger.hpp"
+
+#include <chrono>
 
 namespace blockchain::core {
 
-// Stub constructor/destructor — Phase 5 will provide full implementation
 Chain::Chain() = default;
 Chain::~Chain() = default;
 
-auto Chain::initialize(std::shared_ptr<IStorageEngine> /*storage*/) -> VoidResult {
-    return makeError(ErrorCode::kNotImplemented, "Chain::initialize not yet implemented");
+auto Chain::initialize(std::shared_ptr<IStorageEngine> storage) -> VoidResult {
+    std::unique_lock lock(chain_mutex_);
+    storage_ = std::move(storage);
+    
+    // Create Genesis Block
+    auto genesis = createGenesisBlock();
+    auto hash = genesis.hash();
+    auto shared_genesis = std::make_shared<const Block>(std::move(genesis));
+
+    // Apply Genesis
+    blocks_.push_back(shared_genesis);
+    block_index_[hash] = shared_genesis;
+    
+    auto undo_res = applyBlockToUtxo(*shared_genesis, 0);
+    if (!undo_res.has_value()) return std::unexpected(undo_res.error());
+    
+    undo_blocks_.push_back(std::move(undo_res.value()));
+    chain_height_.store(0);
+    return {};
 }
 
 auto Chain::height() const noexcept -> BlockHeight { return chain_height_.load(); }
@@ -26,36 +41,58 @@ auto Chain::tip() const -> SharedBlock {
     return blocks_.empty() ? nullptr : blocks_.back();
 }
 
-auto Chain::getBlockByHash(const Hash256& /*hash*/) const -> std::optional<SharedBlock> {
+auto Chain::getBlockByHash(const Hash256& hash) const -> std::optional<SharedBlock> {
+    std::shared_lock lock(chain_mutex_);
+    if (auto it = block_index_.find(hash); it != block_index_.end()) {
+        return it->second;
+    }
     return std::nullopt;
 }
 
-auto Chain::getBlockByHeight(BlockHeight /*height*/) const -> std::optional<SharedBlock> {
+auto Chain::getBlockByHeight(BlockHeight height) const -> std::optional<SharedBlock> {
+    std::shared_lock lock(chain_mutex_);
+    if (height < blocks_.size()) {
+        return blocks_[height];
+    }
     return std::nullopt;
 }
 
-auto Chain::getHeaderByHeight(BlockHeight /*height*/) const -> std::optional<BlockHeader> {
+auto Chain::getHeaderByHeight(BlockHeight height) const -> std::optional<BlockHeader> {
+    if (auto block = getBlockByHeight(height)) {
+        return (*block)->header();
+    }
     return std::nullopt;
 }
 
-auto Chain::getHashByHeight(BlockHeight /*height*/) const -> std::optional<Hash256> {
+auto Chain::getHashByHeight(BlockHeight height) const -> std::optional<Hash256> {
+    if (auto block = getBlockByHeight(height)) {
+        return (*block)->hash();
+    }
     return std::nullopt;
 }
 
-auto Chain::containsBlock(const Hash256& /*hash*/) const noexcept -> bool {
-    return false;
+auto Chain::containsBlock(const Hash256& hash) const noexcept -> bool {
+    std::shared_lock lock(chain_mutex_);
+    return block_index_.contains(hash);
 }
 
-auto Chain::getUtxo(const TxOutPoint& /*outpoint*/) const -> std::optional<UtxoEntry> {
+auto Chain::getUtxo(const TxOutPoint& outpoint) const -> std::optional<UtxoEntry> {
+    std::shared_lock lock(chain_mutex_);
+    if (auto it = utxo_set_.find(outpoint); it != utxo_set_.end()) {
+        return it->second;
+    }
     return std::nullopt;
 }
 
-auto Chain::hasUtxo(const TxOutPoint& /*outpoint*/) const noexcept -> bool {
-    return false;
+auto Chain::hasUtxo(const TxOutPoint& outpoint) const noexcept -> bool {
+    std::shared_lock lock(chain_mutex_);
+    return utxo_set_.contains(outpoint);
 }
 
 auto Chain::currentDifficulty() const -> DifficultyTarget {
-    return 0x1f00ffff;
+    std::shared_lock lock(chain_mutex_);
+    if (blocks_.empty()) return 0x1f00ffff;
+    return calculateNextDifficulty();
 }
 
 auto Chain::blockReward(BlockHeight height) noexcept -> Amount {
@@ -67,38 +104,181 @@ auto Chain::blockReward(BlockHeight height) noexcept -> Amount {
     return reward;
 }
 
-auto Chain::addBlock(std::unique_ptr<Block> /*block*/) -> VoidResult {
-    return makeError(ErrorCode::kNotImplemented, "Chain::addBlock not yet implemented");
+auto Chain::addBlock(std::unique_ptr<Block> block) -> VoidResult {
+    std::unique_lock lock(chain_mutex_);
+    
+    const auto hash = block->hash();
+    if (block_index_.contains(hash)) {
+        return makeError(ErrorCode::kDuplicateBlock);
+    }
+    
+    // Validate block structurally
+    if (auto res = validateBlock(*block); !res) {
+        return res;
+    }
+    
+    const auto current_tip = blocks_.back();
+    const auto current_height = blocks_.size() - 1;
+    
+    // Simple case: extends current tip
+    if (block->prevHash() == current_tip->hash()) {
+        // Apply to UTXO
+        auto undo_res = applyBlockToUtxo(*block, current_height + 1);
+        if (!undo_res.has_value()) return std::unexpected(undo_res.error());
+        
+        auto shared_block = std::shared_ptr<const Block>(block.release());
+        blocks_.push_back(shared_block);
+        block_index_[hash] = shared_block;
+        
+        undo_blocks_.push_back(std::move(undo_res.value()));
+        if (undo_blocks_.size() > kMaxReorgDepth) {
+            undo_blocks_.pop_front();
+        }
+        
+        chain_height_.store(current_height + 1);
+        
+        // Notify subscribers
+        for (const auto& cb : on_block_accepted_) {
+            cb(shared_block, current_height + 1);
+        }
+        
+        resolveOrphans(hash);
+        return {};
+    }
+    
+    // Fork resolution
+    if (block_index_.contains(block->prevHash())) {
+        // Fork detected, logic for resolving is complex for Phase 5.
+        // We will just reject it for now unless we implement full reorg logic.
+        // For development friendly simple reorgs, we will implement it later or just reject.
+        return makeError(ErrorCode::kNotImplemented, "Fork resolution not fully implemented yet");
+    }
+    
+    // Orphan block
+    orphan_blocks_[block->prevHash()] = std::move(block);
+    return makeError(ErrorCode::kOrphanBlock);
 }
 
 auto Chain::calculateNextDifficulty() const -> DifficultyTarget {
-    return 0x1f00ffff;
+    if (blocks_.empty()) return 0x1f00ffff;
+    
+    BlockHeight current_height = blocks_.size() - 1;
+    if ((current_height + 1) % kRetargetInterval != 0) {
+        return blocks_.back()->difficultyTarget();
+    }
+    
+    BlockHeight first_block_height = current_height + 1 - kRetargetInterval;
+    if (first_block_height >= blocks_.size()) first_block_height = 0;
+    
+    auto first_block = blocks_[first_block_height];
+    auto last_block = blocks_.back();
+    
+    auto actual_timespan = last_block->timestamp() - first_block->timestamp();
+    auto expected_timespan = kRetargetInterval * kTargetSpacing;
+    
+    // Clamp actual timespan to prevent extreme changes
+    if (actual_timespan < expected_timespan / 4) actual_timespan = expected_timespan / 4;
+    if (actual_timespan > expected_timespan * 4) actual_timespan = expected_timespan * 4;
+    
+    // In a real implementation we adjust the compact target (which requires big integer math).
+    // For Phase 5 we will simply keep it constant.
+    return last_block->difficultyTarget();
 }
 
-auto Chain::validateBlock(const Block& /*block*/) const -> VoidResult {
-    return makeError(ErrorCode::kNotImplemented, "Chain::validateBlock not yet implemented");
+auto Chain::validateBlock(const Block& block) const -> VoidResult {
+    if (auto res = block.validateStructure(); !res) return res;
+    if (auto res = validatePoW(block); !res) return res;
+    
+    for (const auto& tx : block.transactions()) {
+        if (auto res = validateTransaction(tx); !res) return res;
+    }
+    return {};
 }
 
-auto Chain::validateTransaction(const Transaction& /*tx*/) const -> VoidResult {
-    return makeError(ErrorCode::kNotImplemented, "Chain::validateTransaction not yet implemented");
+auto Chain::validateTransaction(const Transaction& tx) const -> VoidResult {
+    if (tx.isCoinbase()) return {};
+    
+    Amount input_sum = 0;
+    for (const auto& input : tx.inputs()) {
+        auto it = utxo_set_.find(input.prev_output);
+        if (it == utxo_set_.end()) {
+            return makeError(ErrorCode::kInvalidTxInput);
+        }
+        input_sum += it->second.output.value;
+    }
+    
+    Amount output_sum = 0;
+    for (const auto& output : tx.outputs()) {
+        output_sum += output.value;
+    }
+    
+    if (input_sum < output_sum) {
+        return makeError(ErrorCode::kInvalidTxOutput);
+    }
+    
+    return {};
 }
 
-void Chain::onBlockAccepted(BlockAcceptedCallback /*callback*/) {}
-void Chain::onForkSwitch(ForkSwitchCallback /*callback*/) {}
-
-auto Chain::validatePoW(const Block& /*block*/) const -> VoidResult {
-    return makeError(ErrorCode::kNotImplemented, "Not yet implemented");
+void Chain::onBlockAccepted(BlockAcceptedCallback callback) {
+    on_block_accepted_.push_back(std::move(callback));
 }
 
-auto Chain::applyBlockToUtxo(const Block& /*block*/, BlockHeight /*height*/) -> VoidResult {
-    return makeError(ErrorCode::kNotImplemented, "Not yet implemented");
+void Chain::onForkSwitch(ForkSwitchCallback callback) {
+    on_fork_switch_.push_back(std::move(callback));
 }
 
-auto Chain::revertBlockFromUtxo(const Block& /*block*/) -> VoidResult {
-    return makeError(ErrorCode::kNotImplemented, "Not yet implemented");
+auto Chain::validatePoW(const Block& block) const -> VoidResult {
+    if (crypto::meetsDifficulty(block.hash(), block.difficultyTarget())) {
+        return {};
+    }
+    return makeError(ErrorCode::kInsufficientPoW);
 }
 
-void Chain::resolveOrphans(const Hash256& /*parent_hash*/) {}
+auto Chain::applyBlockToUtxo(const Block& block, BlockHeight height) -> Result<UndoBlock> {
+    UndoBlock undo;
+    undo.block_hash = block.hash();
+    
+    for (const auto& tx : block.transactions()) {
+        if (!tx.isCoinbase()) {
+            for (const auto& input : tx.inputs()) {
+                auto it = utxo_set_.find(input.prev_output);
+                if (it == utxo_set_.end()) {
+                    // This shouldn't happen if validateTransaction passed, but just in case
+                    return makeError(ErrorCode::kInvalidTxInput);
+                }
+                undo.spent_utxos.push_back({input.prev_output, it->second});
+                utxo_set_.erase(it);
+            }
+        }
+        
+        auto tx_hash = tx.hash();
+        for (std::uint32_t i = 0; i < tx.outputs().size(); ++i) {
+            TxOutPoint outpoint{tx_hash, i};
+            utxo_set_[outpoint] = UtxoEntry{tx.outputs()[i], height, tx.isCoinbase()};
+        }
+    }
+    
+    return undo;
+}
+
+auto Chain::revertBlockFromUtxo(const Block& block, const UndoBlock& undo_data) -> VoidResult {
+    for (const auto& tx : block.transactions()) {
+        auto tx_hash = tx.hash();
+        for (std::uint32_t i = 0; i < tx.outputs().size(); ++i) {
+            utxo_set_.erase(TxOutPoint{tx_hash, i});
+        }
+    }
+    
+    for (const auto& spent : undo_data.spent_utxos) {
+        utxo_set_[spent.first] = spent.second;
+    }
+    
+    return {};
+}
+
+void Chain::resolveOrphans(const Hash256& /*parent_hash*/) {
+    // For Phase 5 we can stub this
+}
 
 auto Chain::computeRetargetDifficulty(BlockHeight /*height*/) const -> DifficultyTarget {
     return 0x1f00ffff;

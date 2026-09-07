@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstring>
 
 namespace blockchain {
 
@@ -32,6 +33,14 @@ using Hash256 = std::array<Byte, kHashSize>;
 
 /// The null hash (all zeros) — used as the genesis block's prev_hash
 inline constexpr Hash256 kNullHash{};
+
+struct Hash256Hash {
+    auto operator()(const Hash256& hash) const noexcept -> std::size_t {
+        std::size_t result = 0;
+        std::memcpy(&result, hash.data(), sizeof(result));
+        return result;
+    }
+};
 
 // ==============================================================================
 // Block & Transaction Identifiers
@@ -57,6 +66,9 @@ using Amount = std::int64_t;
 
 /// Transaction output index within a transaction
 using OutputIndex = std::uint32_t;
+
+/// Public Key (ECDSA, compressed or uncompressed)
+using PublicKey = ByteVec;
 
 // ==============================================================================
 // Network Constants

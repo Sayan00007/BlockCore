@@ -57,6 +57,17 @@ blockcore_add_test(test_merkle
     BlockCore::Core
 )
 
+blockcore_add_test(test_mempool
+    core/test_mempool.cpp
+    BlockCore::Core
+)
+
+blockcore_add_test(test_miner
+    core/test_miner.cpp
+    BlockCore::Core
+    BlockCore::Storage
+)
+
 # ==============================================================================
 # Storage Module Tests
 # ==============================================================================
@@ -77,6 +88,16 @@ blockcore_add_test(test_binary_storage
 
 blockcore_add_test(test_wire_protocol
     net/test_wire_protocol.cpp
+    BlockCore::Net
+)
+
+blockcore_add_test(test_peer_session
+    net/test_peer_session.cpp
+    BlockCore::Net
+)
+
+blockcore_add_test(test_message_dispatcher
+    net/test_message_dispatcher.cpp
     BlockCore::Net
 )
 

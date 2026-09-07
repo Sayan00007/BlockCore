@@ -12,6 +12,8 @@ target_sources(blockcore_net
         PeerManager.cpp
         WireProtocol.cpp
         MessageDispatcher.cpp
+        PeerSession.cpp
+        AsioNetworkProtocol.cpp
 )
 
 target_include_directories(blockcore_net
@@ -29,3 +31,7 @@ target_link_libraries(blockcore_net
         BlockCore::Util
         BlockCore::Asio
 )
+
+if (WIN32)
+    target_link_libraries(blockcore_net PUBLIC ws2_32 mswsock)
+endif()

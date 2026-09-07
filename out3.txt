@@ -1,0 +1,6 @@
+[2026-09-07 23:46:21.409] [info] [388] [C:/Users/SAYAN/Project/BlockCore/src/cli/main.cpp:63] ========================================
+[2026-09-07 23:46:21.410] [info] [388] [C:/Users/SAYAN/Project/BlockCore/src/cli/main.cpp:64]  Starting BlockCore Node v1
+[2026-09-07 23:46:21.410] [info] [388] [C:/Users/SAYAN/Project/BlockCore/src/cli/main.cpp:65] ========================================
+[2026-09-07 23:46:21.410] [info] [388] [C:/Users/SAYAN/Project/BlockCore/src/cli/main.cpp:70] Initialized thread pool with 12 workers
+[2026-09-07 23:46:21.412] [info] [388] [C:/Users/SAYAN/Project/BlockCore/src/cli/main.cpp:87] Ledger initialized at height 0
+[2026-09-07 23:46:21.412] [info] [388] [C:/Users/SAYAN/Project/BlockCore/src/net/PeerServer.cpp:39] PeerServer listening on port 8333

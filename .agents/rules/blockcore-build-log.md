@@ -1,0 +1,1 @@
+- Phase 6 complete: Mempool, MemoryStorage, ThreadPool, Logger, and WireProtocol implemented and passing tests.
