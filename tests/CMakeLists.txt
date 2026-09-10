@@ -96,6 +96,12 @@ blockcore_add_test(test_peer_session
     BlockCore::Net
 )
 
+blockcore_add_test(test_block_sync_manager
+    net/test_block_sync_manager.cpp
+    BlockCore::Net
+    BlockCore::Storage
+)
+
 blockcore_add_test(test_message_dispatcher
     net/test_message_dispatcher.cpp
     BlockCore::Net

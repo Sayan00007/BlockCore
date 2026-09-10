@@ -104,7 +104,12 @@ int main(int argc, char** argv) {
             LOG_INFO("Received block from peer " + peer.address);
             auto res = chain.addBlock(std::move(block));
             if (!res) {
-                LOG_WARN("Rejected block from peer " + peer.address + ": " + std::string(res.error().message()));
+                // If it's just a duplicate from broadcast, lower severity or ignore
+                if (res.error() == blockchain::ErrorCode::kDuplicateBlock) return;
+                
+                std::string msg(res.error().message());
+                if (msg.empty()) msg = "code " + std::to_string(static_cast<int>(res.error().code()));
+                LOG_WARN("Rejected block from peer " + peer.address + ": " + msg);
             }
         });
 

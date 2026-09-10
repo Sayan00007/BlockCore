@@ -268,4 +268,29 @@ auto WirePacket::createVerAck() -> WirePacket {
     return WirePacket(MessageType::kVerAck, ByteVec{});
 }
 
+auto WirePacket::createGetBlocks(blockchain::BlockHeight start_height,
+                                  std::uint16_t count) -> WirePacket {
+    ByteVec payload;
+    writeLE<std::uint64_t>(payload, start_height);
+    writeLE<std::uint16_t>(payload, count);
+    return WirePacket(MessageType::kGetBlocks, std::move(payload));
+}
+
+auto WirePacket::createInvBlock(std::span<const blockchain::Hash256> hashes) -> WirePacket {
+    ByteVec payload;
+    // Write number of hashes (2 bytes LE)
+    writeLE<std::uint16_t>(payload, static_cast<std::uint16_t>(hashes.size()));
+    // Write each hash (32 bytes raw)
+    for (const auto& hash : hashes) {
+        payload.insert(payload.end(), hash.begin(), hash.end());
+    }
+    return WirePacket(MessageType::kInvBlock, std::move(payload));
+}
+
+auto WirePacket::createGetData(const blockchain::Hash256& block_hash) -> WirePacket {
+    ByteVec payload;
+    payload.insert(payload.end(), block_hash.begin(), block_hash.end());
+    return WirePacket(MessageType::kGetData, std::move(payload));
+}
+
 }  // namespace blockchain::net

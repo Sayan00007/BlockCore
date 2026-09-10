@@ -14,6 +14,7 @@ target_sources(blockcore_net
         MessageDispatcher.cpp
         PeerSession.cpp
         AsioNetworkProtocol.cpp
+        BlockSyncManager.cpp
 )
 
 target_include_directories(blockcore_net

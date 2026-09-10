@@ -12,6 +12,7 @@
 #include "blockcore/net/INetworkProtocol.hpp"
 #include "blockcore/net/PeerManager.hpp"
 #include "blockcore/net/PeerServer.hpp"
+#include "blockcore/net/BlockSyncManager.hpp"
 #include "blockcore/net/MessageDispatcher.hpp"
 #include "blockcore/core/Chain.hpp"
 #include "blockcore/core/Mempool.hpp"
@@ -65,6 +66,7 @@ private:
     util::ThreadPool& workers_;
     
     PeerManager manager_;
+    BlockSyncManager sync_manager_;
     MessageDispatcher dispatcher_;
     PeerServer server_;
     PeerClient client_;

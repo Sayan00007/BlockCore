@@ -19,9 +19,11 @@
 
 namespace blockchain::net {
 
+class BlockSyncManager;
+
 class MessageDispatcher {
 public:
-    explicit MessageDispatcher(core::Chain& chain, core::Mempool& mempool);
+    explicit MessageDispatcher(core::Chain& chain, core::Mempool& mempool, BlockSyncManager& sync_manager);
     ~MessageDispatcher() = default;
 
     // Non-copyable, non-movable
@@ -44,9 +46,15 @@ private:
     void handlePong(std::shared_ptr<PeerSession> session, WirePacket& packet);
     void handleBlock(std::shared_ptr<PeerSession> session, WirePacket& packet);
     void handleTx(std::shared_ptr<PeerSession> session, WirePacket& packet);
+    
+    // IBD specific handlers
+    void handleGetBlocks(std::shared_ptr<PeerSession> session, WirePacket& packet);
+    void handleInvBlock(std::shared_ptr<PeerSession> session, WirePacket& packet);
+    void handleGetData(std::shared_ptr<PeerSession> session, WirePacket& packet);
 
     core::Chain& chain_;
     core::Mempool& mempool_;
+    BlockSyncManager& sync_manager_;
 
     BlockReceivedCallback on_block_;
     TxReceivedCallback on_tx_;

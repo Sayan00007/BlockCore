@@ -44,7 +44,9 @@ private:
 
 class PeerClient {
 public:
-    PeerClient(asio::io_context& ioc, PeerManager& manager, MessageDispatcher& dispatcher);
+    using HeightProvider = std::function<std::uint64_t()>;
+
+    PeerClient(asio::io_context& ioc, PeerManager& manager, MessageDispatcher& dispatcher, HeightProvider height_provider);
     ~PeerClient() = default;
 
     // Non-copyable, non-movable
@@ -60,6 +62,7 @@ private:
     asio::ip::tcp::resolver resolver_;
     PeerManager& manager_;
     MessageDispatcher& dispatcher_;
+    HeightProvider height_provider_;
 };
 
 }  // namespace blockchain::net

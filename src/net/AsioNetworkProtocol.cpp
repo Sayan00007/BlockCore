@@ -9,9 +9,10 @@ namespace blockchain::net {
 
 AsioNetworkProtocol::AsioNetworkProtocol(core::Chain& chain, core::Mempool& mempool, util::ThreadPool& workers)
     : workers_(workers),
-      dispatcher_(chain, mempool),
+      sync_manager_(chain),
+      dispatcher_(chain, mempool, sync_manager_),
       server_(ioc_, manager_, dispatcher_),
-      client_(ioc_, manager_, dispatcher_)
+      client_(ioc_, manager_, dispatcher_, [&chain]() { return chain.height(); })
 {}
 
 AsioNetworkProtocol::~AsioNetworkProtocol() {

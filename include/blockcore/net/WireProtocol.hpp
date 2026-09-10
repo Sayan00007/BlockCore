@@ -108,6 +108,16 @@ public:
                                              std::string_view node_id) -> WirePacket;
     [[nodiscard]] static auto createVerAck() -> WirePacket;
 
+    /// Request block hashes starting from a height
+    [[nodiscard]] static auto createGetBlocks(blockchain::BlockHeight start_height,
+                                               std::uint16_t count) -> WirePacket;
+
+    /// Reply with a list of block hashes (inventory)
+    [[nodiscard]] static auto createInvBlock(std::span<const blockchain::Hash256> hashes) -> WirePacket;
+
+    /// Request full block data by hash
+    [[nodiscard]] static auto createGetData(const blockchain::Hash256& block_hash) -> WirePacket;
+
 private:
     WireHeader            header_{};
     blockchain::ByteVec   payload_{};

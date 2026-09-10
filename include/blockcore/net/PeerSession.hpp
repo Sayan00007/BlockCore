@@ -29,7 +29,7 @@ public:
 
     /// Construct a session with an established socket
     explicit PeerSession(asio::ip::tcp::socket socket, bool is_inbound);
-    ~PeerSession();
+    virtual ~PeerSession();
 
     // Non-copyable, non-movable
     PeerSession(const PeerSession&) = delete;
@@ -44,7 +44,7 @@ public:
     void close();
 
     /// Queue a packet for asynchronous sending
-    void sendPacket(const WirePacket& packet);
+    virtual void sendPacket(const WirePacket& packet);
 
     /// Disconnect peer (forceful drop)
     void drop();

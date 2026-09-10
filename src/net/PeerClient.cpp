@@ -9,9 +9,9 @@
 
 namespace blockchain::net {
 
-PeerClient::PeerClient(asio::io_context& ioc, PeerManager& manager, MessageDispatcher& dispatcher)
-    : ioc_(ioc), resolver_(ioc), manager_(manager), dispatcher_(dispatcher)
-{}
+PeerClient::PeerClient(asio::io_context& ioc, PeerManager& manager, MessageDispatcher& dispatcher, HeightProvider height_provider)
+    : ioc_(ioc), resolver_(ioc), manager_(manager), dispatcher_(dispatcher), height_provider_(std::move(height_provider)) {
+}
 
 void PeerClient::connect(const std::string& host, std::uint16_t port) {
     auto port_str = std::to_string(port);
@@ -51,7 +51,8 @@ void PeerClient::connect(const std::string& host, std::uint16_t port) {
                     );
 
                     // Initiate handshake
-                    session->sendPacket(WirePacket::createVersion(kProtocolVersion, 0, "blockcore-node"));
+                    std::uint64_t current_height = height_provider_ ? height_provider_() : 0;
+                    session->sendPacket(WirePacket::createVersion(kProtocolVersion, current_height, "blockcore-node"));
                 });
         });
 }

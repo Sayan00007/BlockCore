@@ -280,3 +280,14 @@ PHASE 8: Consensus & Mining (Proof of Work)
   - Generates Coinbase transactions and assembles valid Proof-of-Work blocks.
   - Interfaced with AsioNetworkProtocol to broadcast solved blocks over P2P.
   - Successfully verified end-to-end mining and broadcasting between multiple node instances.
+
+================================================================================
+PHASE 9: Initial Block Download (IBD) & Synchronization
+================================================================================
+
+[2026-09-10 20:30 IST] PHASE 9 — COMPLETED
+  - BlockSyncManager created to handle sync state, download queues, and peer heights.
+  - Wire protocol extended with GetBlocks, InvBlock, and GetData.
+  - Fixed node handshake logic so nodes securely exchange Version packets to announce their heights.
+  - Validated Initial Block Download functionality between peers by setting up an end-to-end multi-node integration test.
+
