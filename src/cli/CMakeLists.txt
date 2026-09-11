@@ -16,6 +16,7 @@ target_link_libraries(blockcore_node
         BlockCore::Core
         BlockCore::Net
         BlockCore::Storage
+        BlockCore::Wallet
         BlockCore::Util
         CLI11::CLI11
 )

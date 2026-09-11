@@ -29,6 +29,25 @@ function(blockcore_add_test TEST_NAME TEST_SOURCE)
 endfunction()
 
 # ==============================================================================
+# Wallet Module Tests
+# ==============================================================================
+
+blockcore_add_test(test_wallet
+    wallet/test_wallet.cpp
+    BlockCore::Wallet
+)
+
+blockcore_add_test(test_wallet_manager
+    wallet/test_wallet_manager.cpp
+    BlockCore::Wallet
+    BlockCore::Storage
+)
+
+# ==============================================================================
+# Integration Tests
+# ==============================================================================
+
+# ==============================================================================
 # Core Module Tests
 # ==============================================================================
 
@@ -44,6 +63,11 @@ blockcore_add_test(test_transaction
 
 blockcore_add_test(test_chain
     core/test_chain.cpp
+    BlockCore::Core
+)
+
+blockcore_add_test(test_base58
+    core/test_base58.cpp
     BlockCore::Core
 )
 

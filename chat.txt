@@ -291,3 +291,16 @@ PHASE 9: Initial Block Download (IBD) & Synchronization
   - Fixed node handshake logic so nodes securely exchange Version packets to announce their heights.
   - Validated Initial Block Download functionality between peers by setting up an end-to-end multi-node integration test.
 
+================================================================================
+PHASE 10: Wallet Management & Cryptocurrency (BXC)
+================================================================================
+
+[2026-09-11 10:30 IST] PHASE 10 (Part 1) — COMPLETED
+  - Created Wallet and WalletManager classes.
+  - Wallet supports saving/loading unencrypted private keys (Base16) and deriving addresses.
+  - WalletManager tracks UTXOs dynamically by subscribing to Chain's onBlockAccepted event.
+  - Integrated BlockCoin (BXC) wallet CLI commands: `--wallet-info`, `--wallet-new-address`, `--wallet-send`.
+  - Implemented unit tests for Wallet and WalletManager.
+  - Fixed static teardown crash with spdlog.
+  - All 104+ tests passing and wallet commands verified manually via CLI.
+

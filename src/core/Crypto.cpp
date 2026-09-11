@@ -309,6 +309,42 @@ auto sign(const Hash256& message_hash,
     return sig;
 }
 
+auto derivePublicKey(ByteSpan private_key) -> Result<ByteVec> {
+    auto pkey = importPrivateKey(private_key);
+    if (!pkey) {
+        return makeError(ErrorCode::kSigningFailed, "Failed to import private key for derivation");
+    }
+
+    std::size_t pub_len = 0;
+    if (EVP_PKEY_get_octet_string_param(pkey.get(), OSSL_PKEY_PARAM_PUB_KEY,
+                                        nullptr, 0, &pub_len) <= 0) {
+        return makeError(ErrorCode::kSigningFailed, "Failed to determine public key size");
+    }
+
+    ByteVec pub_key(pub_len);
+    if (EVP_PKEY_get_octet_string_param(pkey.get(), OSSL_PKEY_PARAM_PUB_KEY,
+                                        reinterpret_cast<unsigned char*>(pub_key.data()),
+                                        pub_len, &pub_len) <= 0) {
+        return makeError(ErrorCode::kSigningFailed, "Failed to extract public key");
+    }
+
+    pub_key.resize(pub_len);
+
+    if (pub_key.size() == 33) {
+        return pub_key;
+    }
+
+    if (pub_key.size() == 65) {
+        ByteVec compressed(33);
+        auto y_last = static_cast<std::uint8_t>(pub_key[64]);
+        compressed[0] = static_cast<Byte>((y_last & 1) ? 0x03 : 0x02);
+        std::memcpy(compressed.data() + 1, pub_key.data() + 1, 32);
+        return compressed;
+    }
+
+    return pub_key;
+}
+
 auto generateKeyPair() -> Result<std::pair<ByteVec, ByteVec>> {
     // Create key generation context for secp256k1
     EvpPkeyCtxPtr ctx(EVP_PKEY_CTX_new_from_name(nullptr, "EC", nullptr));

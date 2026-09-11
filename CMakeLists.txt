@@ -85,6 +85,9 @@ add_subdirectory(src/storage)
 # blockchain::net — Asynchronous P2P networking, wire protocol
 add_subdirectory(src/net)
 
+# blockchain::wallet — Wallet, address generation, key management
+add_subdirectory(src/wallet)
+
 # ==============================================================================
 # Executable Targets
 # ==============================================================================

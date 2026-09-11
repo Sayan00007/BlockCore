@@ -9,6 +9,8 @@
 #include "blockcore/net/AsioNetworkProtocol.hpp"
 #include "blockcore/util/Logger.hpp"
 #include "blockcore/util/ThreadPool.hpp"
+#include "blockcore/wallet/Wallet.hpp"
+#include "blockcore/wallet/WalletManager.hpp"
 
 #include <CLI/CLI.hpp>
 #include <atomic>
@@ -56,6 +58,15 @@ int main(int argc, char** argv) {
     bool mine_flag = false;
     app.add_flag("-m,--mine", mine_flag, "Enable Proof-of-Work mining");
 
+    bool wallet_info = false;
+    app.add_flag("--wallet-info", wallet_info, "Show wallet information and exit");
+    
+    bool wallet_new_address = false;
+    app.add_flag("--wallet-new-address", wallet_new_address, "Generate a new wallet address and exit");
+    
+    std::string wallet_send;
+    app.add_option("--wallet-send", wallet_send, "Send BXC to an address (format: address,amount)");
+
     app.add_flag("--debug", debug_log, "Enable debug logging");
 
     CLI11_PARSE(app, argc, argv);
@@ -89,6 +100,76 @@ int main(int argc, char** argv) {
         
         core::Mempool mempool(chain);
         LOG_INFO("Ledger initialized at height " + std::to_string(chain.height()));
+
+        // 3.5 Wallet
+        auto wallet = std::make_shared<wallet::Wallet>();
+        std::string wallet_path = data_dir.empty() ? "wallet.dat" : data_dir + "/wallet.dat";
+        auto load_res = wallet->load(wallet_path);
+        if (!load_res && load_res.error().code() != ErrorCode::kStorageReadFailed) {
+            LOG_WARN("Failed to load wallet: " + std::string(load_res.error().message()));
+        }
+
+        auto wallet_manager = std::make_shared<wallet::WalletManager>(wallet, chain);
+
+        // Handle Wallet CLI Commands
+        if (wallet_info) {
+            auto addrs = wallet->getAddresses();
+            std::cout << "\n--- Wallet Info ---\n";
+            std::cout << "Addresses: " << addrs.size() << "\n";
+            for (const auto& addr : addrs) {
+                std::cout << "  - " << addr.toString() << "\n";
+            }
+            std::cout << "Balance: " << wallet_manager->getBalance() << " satoshis\n";
+            std::cout << "-------------------\n\n";
+            return 0;
+        }
+
+        if (wallet_new_address) {
+            auto new_addr = wallet->generateNewAddress();
+            if (new_addr) {
+                std::cout << "New Address: " << new_addr.value().toString() << "\n";
+                if (auto save_res = wallet->save(wallet_path); !save_res) {
+                    LOG_ERROR("Failed to save wallet: " + std::string(save_res.error().message()));
+                }
+            } else {
+                std::cout << "Failed to generate address: " << new_addr.error().message() << "\n";
+            }
+            return 0;
+        }
+
+        if (!wallet_send.empty()) {
+            auto comma_pos = wallet_send.find(',');
+            if (comma_pos == std::string::npos) {
+                LOG_FATAL("Invalid --wallet-send format. Expected: address,amount");
+                return 1;
+            }
+            std::string addr_str = wallet_send.substr(0, comma_pos);
+            Amount amount = std::stoll(wallet_send.substr(comma_pos + 1));
+            
+            auto to_addr = core::Address::fromString(addr_str);
+            if (!to_addr) {
+                LOG_FATAL("Invalid destination address");
+                return 1;
+            }
+
+            Amount fee = 1000; // Hardcoded default fee for now
+            auto tx_res = wallet_manager->createTransaction(to_addr.value(), amount, fee);
+            if (!tx_res) {
+                LOG_FATAL("Failed to create transaction: " + std::string(tx_res.error().message()));
+                return 1;
+            }
+
+            if (auto add_res = mempool.addTransaction(std::move(*tx_res.value())); !add_res) {
+                LOG_FATAL("Failed to add transaction to mempool: " + std::string(add_res.error().message()));
+                return 1;
+            }
+            std::cout << "Transaction successfully broadcasted to mempool.\n";
+            
+            if (auto save_res = wallet->save(wallet_path); !save_res) {
+                LOG_ERROR("Failed to save wallet: " + std::string(save_res.error().message()));
+            }
+            return 0;
+        }
 
         // 4. Networking
         net::AsioNetworkProtocol network(chain, mempool, workers);

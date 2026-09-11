@@ -14,6 +14,8 @@ target_sources(blockcore_core
         MerkleTree.cpp
         Mempool.cpp
         Miner.cpp
+        Base58.cpp
+        Address.cpp
 )
 
 target_include_directories(blockcore_core

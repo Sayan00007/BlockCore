@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "blockcore/net/MessageDispatcher.hpp"
+#include "blockcore/net/BlockSyncManager.hpp"
 #include "blockcore/core/Chain.hpp"
 #include "blockcore/core/Mempool.hpp"
 #include <asio.hpp>
@@ -14,7 +15,8 @@ protected:
     void SetUp() override {
         chain = std::make_unique<Chain>();
         mempool = std::make_unique<Mempool>(*chain);
-        dispatcher = std::make_unique<MessageDispatcher>(*chain, *mempool);
+        sync_manager = std::make_unique<BlockSyncManager>(*chain);
+        dispatcher = std::make_unique<MessageDispatcher>(*chain, *mempool, *sync_manager);
         
         asio::ip::tcp::socket socket(ioc);
         session = std::make_shared<PeerSession>(std::move(socket), true);
@@ -23,6 +25,7 @@ protected:
     asio::io_context ioc;
     std::unique_ptr<Chain> chain;
     std::unique_ptr<Mempool> mempool;
+    std::unique_ptr<BlockSyncManager> sync_manager;
     std::unique_ptr<MessageDispatcher> dispatcher;
     std::shared_ptr<PeerSession> session;
 };

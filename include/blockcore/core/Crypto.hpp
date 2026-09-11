@@ -78,6 +78,11 @@ private:
 /// @return pair of (private_key [32 bytes], public_key [33 bytes compressed])
 [[nodiscard]] auto generateKeyPair() -> Result<std::pair<ByteVec, ByteVec>>;
 
+/// Derive the public key from a private key
+/// @param private_key   32-byte private key
+/// @return Compressed public key (33 bytes)
+[[nodiscard]] auto derivePublicKey(ByteSpan private_key) -> Result<ByteVec>;
+
 // ==============================================================================
 // Hash Utilities
 // ==============================================================================

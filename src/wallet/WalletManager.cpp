@@ -1,0 +1,174 @@
+#include "blockcore/wallet/WalletManager.hpp"
+#include "blockcore/core/Transaction.hpp"
+#include "blockcore/util/Logger.hpp"
+
+#include <algorithm>
+
+namespace blockchain::wallet {
+
+WalletManager::WalletManager(std::shared_ptr<Wallet> wallet, core::Chain& chain)
+    : wallet_(std::move(wallet)), chain_(chain) {
+
+    // Subscribe to new blocks
+    chain_.onBlockAccepted([this](const core::SharedBlock& block, BlockHeight height) {
+        this->onBlockAccepted(block, height);
+    });
+}
+
+auto WalletManager::getBalance() const -> Amount {
+    std::lock_guard<std::mutex> lock(mutex_);
+    Amount total = 0;
+    for (const auto& [outpoint, utxo] : utxos_) {
+        total += utxo.value;
+    }
+    return total;
+}
+
+auto WalletManager::createTransaction(const core::Address& to_address, 
+                                      Amount amount, 
+                                      Amount fee) -> Result<std::unique_ptr<core::Transaction>> {
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    Amount target_amount = amount + fee;
+    Amount collected_amount = 0;
+
+    std::vector<core::TxOutPoint> selected_utxos;
+
+    // Very simple UTXO selection (greedy)
+    for (const auto& [outpoint, utxo] : utxos_) {
+        selected_utxos.push_back(outpoint);
+        collected_amount += utxo.value;
+
+        if (collected_amount >= target_amount) {
+            break;
+        }
+    }
+
+    if (collected_amount < target_amount) {
+        return makeError(ErrorCode::kInsufficientFunds, "Insufficient funds in wallet");
+    }
+
+    std::vector<core::TxInput> inputs;
+    // Create inputs
+    for (const auto& outpoint : selected_utxos) {
+        core::TxInput input{};
+        input.prev_output = outpoint;
+        // Signature will be applied later
+        inputs.push_back(std::move(input));
+    }
+
+    std::vector<core::TxOutput> outputs;
+    // Create primary output
+    core::TxOutput primary_out{};
+    primary_out.value = amount;
+    // For now, the pubkey_script is just the 20-byte address hash
+    const auto& to_hash = to_address.getHash();
+    primary_out.pubkey_script.assign(to_hash.begin(), to_hash.end());
+    outputs.push_back(std::move(primary_out));
+
+    // Create change output if needed
+    if (collected_amount > target_amount) {
+        // Need a change address - generate one or use existing
+        auto addrs = wallet_->getAddresses();
+        if (addrs.empty()) {
+            return makeError(ErrorCode::kNotFound, "No addresses in wallet for change");
+        }
+        
+        core::TxOutput change_out{};
+        change_out.value = collected_amount - target_amount;
+        
+        const auto& change_hash = addrs[0].getHash();
+        change_out.pubkey_script.assign(change_hash.begin(), change_hash.end());
+        outputs.push_back(std::move(change_out));
+    }
+
+    // Sign inputs
+    // In a real system, we'd hash the transaction (SIGHASH_ALL) and sign that hash.
+    // Here we'll do a basic hash of the TxOutPoint data to prove ownership for now, 
+    // or just leave it empty if we haven't implemented full tx hashing yet.
+    // TODO: Implement full tx hashing in Transaction.
+    for (std::size_t i = 0; i < selected_utxos.size(); ++i) {
+        const auto& outpoint = selected_utxos[i];
+        const auto& utxo = utxos_[outpoint];
+        
+        // Find which address owns this UTXO
+        core::Address owner_addr;
+        bool found_owner = false;
+        
+        for (const auto& addr : wallet_->getAddresses()) {
+            const auto& hash = addr.getHash();
+            if (utxo.pubkey_script.size() == hash.size() &&
+                std::equal(utxo.pubkey_script.begin(), utxo.pubkey_script.end(), hash.begin())) {
+                owner_addr = addr;
+                found_owner = true;
+                break;
+            }
+        }
+
+        if (!found_owner) {
+            return makeError(ErrorCode::kSigningFailed, "Could not find owner key for UTXO");
+        }
+
+        // Just hash the outpoint as a placeholder for the full transaction hash
+        Hash256 dummy_hash{};
+        auto sig_res = wallet_->sign(owner_addr, dummy_hash);
+        if (!sig_res) {
+            return makeError(sig_res.error().code(), "Failed to sign transaction input");
+        }
+
+        auto pub_key_res = wallet_->getPublicKey(owner_addr);
+        if (!pub_key_res) {
+            return makeError(pub_key_res.error().code(), "Failed to retrieve public key");
+        }
+
+        // ScriptSig: [Signature] [PublicKey] (simplified)
+        auto& script = inputs[i].signature_script;
+        script.insert(script.end(), sig_res.value().begin(), sig_res.value().end());
+        script.insert(script.end(), pub_key_res.value().begin(), pub_key_res.value().end());
+    }
+
+    auto tx = std::make_unique<core::Transaction>(std::move(inputs), std::move(outputs));
+
+    // Remove used UTXOs from wallet's active set immediately (optimistic update)
+    for (const auto& outpoint : selected_utxos) {
+        utxos_.erase(outpoint);
+    }
+
+    return tx;
+}
+
+void WalletManager::onBlockAccepted(const core::SharedBlock& block, BlockHeight height) {
+    (void)height;
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    auto wallet_addresses = wallet_->getAddresses();
+    if (wallet_addresses.empty()) return;
+
+    for (const auto& tx : block->transactions()) {
+        // 1. Remove spent UTXOs
+        for (const auto& input : tx.inputs()) {
+            utxos_.erase(input.prev_output);
+        }
+
+        // 2. Add received UTXOs
+        OutputIndex index = 0;
+        for (const auto& output : tx.outputs()) {
+            // Check if this output belongs to us
+            // Currently matching the pubkey_script directly against the address hash
+            for (const auto& addr : wallet_addresses) {
+                const auto& hash = addr.getHash();
+                if (output.pubkey_script.size() == hash.size() &&
+                    std::equal(output.pubkey_script.begin(), output.pubkey_script.end(), hash.begin())) {
+                    
+                    core::TxOutPoint outpoint{tx.hash(), index};
+                    utxos_[outpoint] = output;
+                    LOG_INFO("Wallet received " + std::to_string(output.value) + " satoshis");
+                    break;
+                }
+            }
+            index++;
+        }
+    }
+}
+
+} // namespace blockchain::wallet

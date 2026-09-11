@@ -95,8 +95,9 @@ void Logger::initialize(std::string_view log_dir,
 
 void Logger::shutdown() {
     if (impl_ && impl_->initialized) {
-        impl_->logger->flush();
-        spdlog::drop("blockcore");
+        if (impl_->logger) {
+            impl_->logger->flush();
+        }
         impl_->initialized = false;
     }
 }
