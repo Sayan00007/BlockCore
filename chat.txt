@@ -396,3 +396,14 @@ Bits\) into the Python miner.
 * Created a multithreaded test miner (\scripts/stratum_miner.py\) to connect to the Stratum proxy over TCP.
 * Tested end-to-end functionality (temporarily lowering difficulty in \NetworkParams.cpp\), verifying the proxy polls for new jobs, notifies miners, receives valid nonces, and correctly reconstructs the full block and submits it to the BlockCore node.
 * Reverted test difficulty in \NetworkParams.cpp\ back to genesis defaults.
+
+================================================================================
+[2026-09-13 18:03 IST] Phase 21 Completed: Initial Block Download & Sync Optimization
+================================================================================
+- Implemented 'Headers-First' Synchronization for faster and safer network IBD.
+- Added BlockTree data structure to track fork topologies independent of full blocks.
+- Added hardcoded Checkpoints structure for deep historical header validation.
+- Refactored BlockSyncManager to request kGetHeaders, add headers to BlockTree, and bulk download kGetData in parallel.
+- Updated MessageDispatcher to handle kGetHeaders and kHeaders messages.
+- Code successfully compiled and linked.
+

@@ -14,6 +14,7 @@
 #include "blockcore/wallet/WalletManager.hpp"
 #include "blockcore/rpc/RpcServer.hpp"
 
+#include "blockcore/util/Config.hpp"
 #include <CLI/CLI.hpp>
 #include <atomic>
 #include <csignal>
@@ -21,6 +22,13 @@
 #include <memory>
 #include <thread>
 #include <vector>
+#include <filesystem>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
 
 using namespace blockchain;
 
@@ -32,6 +40,39 @@ void signalHandler(int signum) {
     g_shutdown_requested.store(true);
 }
 
+void daemonize(int argc, char** argv) {
+#ifdef _WIN32
+    // On Windows, if we are already detached or started with a specific flag, we skip.
+    // For simplicity, we just use FreeConsole to detach from the current terminal.
+    // To truly return the command prompt to the user, one should start a new detached process.
+    // We will spawn a new process without the --daemon flag and exit.
+    
+    std::string cmd = argv[0];
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg != "--daemon" && arg != "-daemon") {
+            cmd += " " + arg;
+        }
+    }
+    // Add a secret flag to prevent infinite spawning
+    cmd += " --daemon-child";
+    
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
+    ZeroMemory(&pi, sizeof(pi));
+    
+    if (CreateProcessA(NULL, cmd.data(), NULL, NULL, FALSE, DETACHED_PROCESS | CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+        exit(0); // Parent exits immediately
+    }
+#else
+    if (daemon(1, 0) != 0) {
+        exit(1);
+    }
+#endif
+}
+
 int main(int argc, char** argv) {
     // --- Signal Handling ---
     std::signal(SIGINT, signalHandler);
@@ -40,24 +81,30 @@ int main(int argc, char** argv) {
     FILE* f = fopen("debug_start.txt", "w");
     if (f) { fprintf(f, "Started main\n"); fclose(f); }
 
-
     // --- CLI Parsing ---
     CLI::App app{"BlockCore Node - P2P Blockchain implementation"};
 
     std::uint16_t port = core::NetworkParams::active().defaultPort();
-    std::string data_dir = "";
+    std::string data_dir = "./data";
+    std::string conf_file = "";
     std::vector<std::string> seed_nodes;
     bool debug_log = false;
+    bool daemon_mode = false;
+    bool daemon_child = false; // Internal flag for Windows
 
     app.add_option("-p,--port", port, "P2P listen port");
        
-    app.add_option("-d,--datadir", data_dir, "Data directory for blocks and logs")
-       ->default_val("./data");
+    app.add_option("-d,--datadir", data_dir, "Data directory for blocks and logs");
+
+    app.add_option("-c,--conf", conf_file, "Path to blockcore.conf (default: <datadir>/blockcore.conf)");
 
     app.add_option("-s,--seed", seed_nodes, "Seed node(s) to connect to (format: host:port)");
 
     bool mine_flag = false;
     app.add_flag("-m,--mine", mine_flag, "Enable Proof-of-Work mining");
+
+    app.add_flag("--daemon", daemon_mode, "Run as a background daemon");
+    app.add_flag("--daemon-child", daemon_child, "")->group(""); // Hidden flag
 
     bool wallet_info = false;
     app.add_flag("--wallet-info", wallet_info, "Show wallet information and exit");
@@ -72,9 +119,36 @@ int main(int argc, char** argv) {
 
     CLI11_PARSE(app, argc, argv);
 
+    // --- Config File Loading ---
+    auto& config = util::Config::instance();
+    
+    // Resolve conf file path
+    std::filesystem::path conf_path = conf_file.empty() ? std::filesystem::path(data_dir) / "blockcore.conf" : std::filesystem::path(conf_file);
+    
+    if (std::filesystem::exists(conf_path)) {
+        config.load(conf_path);
+    }
+    
+    // Apply CLI overrides to Config
+    if (app.count("--datadir")) config.setOverride("datadir", data_dir);
+    if (app.count("--port")) config.setOverride("port", std::to_string(port));
+    if (app.count("--daemon")) config.setOverride("daemon", "1");
+    if (app.count("--debug")) config.setOverride("debug", "1");
+    
+    // Final resolution of parameters
+    data_dir = config.getString("datadir", data_dir);
+    port = static_cast<std::uint16_t>(config.getInt("port", port));
+    daemon_mode = config.getBool("daemon", daemon_mode);
+    debug_log = config.getBool("debug", debug_log);
+
+    // Daemonize if requested
+    if (daemon_mode && !daemon_child) {
+        daemonize(argc, argv);
+    }
+
     // --- Initialization ---
     auto log_level = debug_log ? util::LogLevel::kDebug : util::LogLevel::kInfo;
-    util::Logger::instance().initialize(data_dir, true, log_level);
+    util::Logger::instance().initialize(data_dir, !daemon_mode && !daemon_child, log_level);
 
     LOG_INFO("========================================");
     LOG_INFO(" Starting BlockCore Node v" + std::to_string(kProtocolVersion));

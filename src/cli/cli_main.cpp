@@ -10,10 +10,24 @@
 #include "blockcore/core/Address.hpp"
 #include "blockcore/util/Logger.hpp"
 
+#include "blockcore/util/Config.hpp"
+#include <filesystem>
+
 using json = nlohmann::json;
 
 json rpc_call(const std::string& method, const json& params = json::array()) {
-    httplib::Client cli("localhost", 8332);
+    auto& config = blockchain::util::Config::instance();
+    std::string host = config.getString("rpchost", "localhost");
+    int port = config.getInt("rpcport", 8332);
+    std::string rpcuser = config.getString("rpcuser");
+    std::string rpcpassword = config.getString("rpcpassword");
+
+    httplib::Client cli(host, port);
+    
+    if (!rpcuser.empty() && !rpcpassword.empty()) {
+        cli.set_basic_auth(rpcuser.c_str(), rpcpassword.c_str());
+    }
+
     json payload = {
         {"jsonrpc", "2.0"},
         {"id", 1},
@@ -39,6 +53,11 @@ json rpc_call(const std::string& method, const json& params = json::array()) {
 int main(int argc, char** argv) {
     CLI::App app{"BlockCore CLI Wallet"};
 
+    std::string datadir = "./data";
+    std::string conf_file = "";
+    app.add_option("-d,--datadir", datadir, "Data directory");
+    app.add_option("-c,--conf", conf_file, "Path to blockcore.conf");
+
     auto info_cmd = app.add_subcommand("info", "Get blockchain info");
     auto getnewaddress_cmd = app.add_subcommand("getnewaddress", "Generate a new wallet address");
     auto balance_cmd = app.add_subcommand("balance", "Get wallet balance");
@@ -52,6 +71,12 @@ int main(int argc, char** argv) {
     app.require_subcommand(1);
 
     CLI11_PARSE(app, argc, argv);
+
+    auto& config = blockchain::util::Config::instance();
+    std::filesystem::path conf_path = conf_file.empty() ? std::filesystem::path(datadir) / "blockcore.conf" : std::filesystem::path(conf_file);
+    if (std::filesystem::exists(conf_path)) {
+        config.load(conf_path);
+    }
 
     try {
         if (*info_cmd) {

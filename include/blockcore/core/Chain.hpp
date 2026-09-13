@@ -21,6 +21,7 @@
 // ==============================================================================
 
 #include "blockcore/core/Block.hpp"
+#include "blockcore/core/BlockTree.hpp"
 #include "blockcore/core/Result.hpp"
 #include "blockcore/core/Transaction.hpp"
 #include "blockcore/core/Types.hpp"
@@ -137,6 +138,10 @@ public:
     /// Calculate the block reward at a given height (with halving)
     [[nodiscard]] static auto blockReward(BlockHeight height) noexcept -> Amount;
 
+    /// Get the block tree (header topology)
+    [[nodiscard]] auto blockTree() const -> const BlockTree& { return block_tree_; }
+    [[nodiscard]] auto blockTree() -> BlockTree& { return block_tree_; }
+
     // =========================================================================
     // WRITE Operations (unique_lock — consensus thread ONLY)
     // =========================================================================
@@ -176,6 +181,9 @@ private:
 
     /// Hash → Block lookup (O(1) retrieval by hash)
     std::unordered_map<Hash256, SharedBlock, Hash256Hash> block_index_;
+
+    /// Topology manager for tracking headers and forks
+    BlockTree block_tree_;
 
     /// Active UTXO set
     std::unordered_map<TxOutPoint, UtxoEntry, TxOutPointHash> utxo_set_;

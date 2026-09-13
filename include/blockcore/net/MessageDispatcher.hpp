@@ -62,6 +62,8 @@ private:
     void handleGetBlocks(std::shared_ptr<PeerSession> session, WirePacket& packet);
     void handleInvBlock(std::shared_ptr<PeerSession> session, WirePacket& packet);
     void handleGetData(std::shared_ptr<PeerSession> session, WirePacket& packet);
+    void handleGetHeaders(std::shared_ptr<PeerSession> session, WirePacket& packet);
+    void handleHeaders(std::shared_ptr<PeerSession> session, WirePacket& packet);
 
     // Peer discovery handlers
     void handleGetAddr(std::shared_ptr<PeerSession> session, WirePacket& packet);

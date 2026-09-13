@@ -17,6 +17,7 @@ target_sources(blockcore_core
         Base58.cpp
         Address.cpp
         NetworkParams.cpp
+        BlockTree.cpp
 )
 
 target_include_directories(blockcore_core

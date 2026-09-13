@@ -9,6 +9,7 @@ target_sources(blockcore_util
     PRIVATE
         Logger.cpp
         ThreadPool.cpp
+        Config.cpp
 )
 
 target_include_directories(blockcore_util

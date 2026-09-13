@@ -65,6 +65,12 @@ void MessageDispatcher::dispatch(std::shared_ptr<PeerSession> session, WirePacke
         case MessageType::kGetData:
             handleGetData(session, packet);
             break;
+        case MessageType::kGetHeaders:
+            handleGetHeaders(session, packet);
+            break;
+        case MessageType::kHeaders:
+            handleHeaders(session, packet);
+            break;
         case MessageType::kGetAddr:
             handleGetAddr(session, packet);
             break;
@@ -334,6 +340,83 @@ void MessageDispatcher::handleAddr(std::shared_ptr<PeerSession> /*session*/, Wir
             }
         }
     }
+}
+
+void MessageDispatcher::handleGetHeaders(std::shared_ptr<PeerSession> session, WirePacket& packet) {
+    auto payload = packet.payload();
+    if (payload.size() < 2) return;
+    
+    // We parse the locator hashes
+    std::uint16_t num_locators = 0;
+    for (std::size_t i = 0; i < 2; ++i) {
+        num_locators = static_cast<std::uint16_t>(num_locators | (static_cast<std::uint16_t>(static_cast<std::uint8_t>(payload[i])) << (i * 8)));
+    }
+    
+    // Simplification for Phase 21: Just send back up to 2000 headers starting from the block
+    // *after* the first locator hash we find in our chain. If no locator is found, start from Genesis + 1.
+    // Full stop_hash logic is omitted for simplicity in this iteration.
+    
+    std::vector<core::BlockHeader> headers_to_send;
+    BlockHeight start_height = 0;
+    
+    std::size_t offset = 2;
+    for (std::size_t i = 0; i < num_locators && offset + 32 <= payload.size(); ++i) {
+        Hash256 hash;
+        std::memcpy(hash.data(), payload.data() + offset, 32);
+        offset += 32;
+        
+        auto index = chain_.blockTree().getIndex(hash);
+        if (index) {
+            start_height = index->height() + 1;
+            break;
+        }
+    }
+    
+    // Collect headers up to kBatchSize
+    auto best_height = chain_.height();
+    for (BlockHeight h = start_height; h <= best_height && headers_to_send.size() < BlockSyncManager::kBatchSize; ++h) {
+        if (auto header = chain_.getHeaderByHeight(h)) {
+            headers_to_send.push_back(*header);
+        }
+    }
+    
+    if (!headers_to_send.empty()) {
+        ByteVec serialized;
+        // Count (2 bytes)
+        auto count_val = static_cast<std::uint16_t>(headers_to_send.size());
+        serialized.push_back(static_cast<std::byte>(count_val & 0xFF));
+        serialized.push_back(static_cast<std::byte>((count_val >> 8) & 0xFF));
+        for (const auto& hdr : headers_to_send) {
+            hdr.serialize(serialized);
+        }
+        session->sendPacket(WirePacket::createHeaders(std::move(serialized)));
+    }
+}
+
+void MessageDispatcher::handleHeaders(std::shared_ptr<PeerSession> session, WirePacket& packet) {
+    auto payload = packet.payload();
+    if (payload.size() < 2) return;
+    
+    std::uint16_t count = 0;
+    for (std::size_t i = 0; i < 2; ++i) {
+        count = static_cast<std::uint16_t>(count | (static_cast<std::uint16_t>(static_cast<std::uint8_t>(payload[i])) << (i * 8)));
+    }
+    
+    std::vector<core::BlockHeader> headers;
+    headers.reserve(count);
+    
+    auto span = payload.subspan(2);
+    for (std::uint16_t i = 0; i < count; ++i) {
+        auto res = core::BlockHeader::deserialize(span);
+        if (!res) {
+            LOG_WARN("Failed to deserialize header from " + session->endpointStr());
+            break;
+        }
+        headers.push_back(res.value().first);
+        span = span.subspan(res.value().second);
+    }
+    
+    sync_manager_.onHeaders(session, headers);
 }
 
 }  // namespace blockchain::net

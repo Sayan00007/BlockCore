@@ -45,6 +45,9 @@ public:
     /// Start synchronization with a peer that has a longer chain
     void startSync(std::shared_ptr<PeerSession> peer, BlockHeight peer_height);
 
+    /// Called when we receive a kHeaders response
+    void onHeaders(std::shared_ptr<PeerSession> peer, const std::vector<core::BlockHeader>& headers);
+
     /// Called when we receive a kInvBlock response with block hashes
     void onInvBlock(std::shared_ptr<PeerSession> peer, const std::vector<Hash256>& hashes);
 
@@ -54,12 +57,15 @@ public:
     /// Check if IBD is in progress
     [[nodiscard]] auto isSyncing() const noexcept -> bool;
 
-    /// Maximum number of block hashes to request per batch
-    static constexpr std::uint16_t kBatchSize = 500;
+    /// Maximum number of block headers/hashes to request per batch
+    static constexpr std::uint16_t kBatchSize = 2000;
 
 private:
-    /// Request the next batch of block hashes from the sync peer
-    void requestNextBatch();
+    /// Request the next batch of block headers from the sync peer
+    void requestNextHeadersBatch();
+
+    /// Request missing block bodies from any peer
+    void requestMissingBlockBodies();
 
     core::Chain& chain_;
 

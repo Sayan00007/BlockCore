@@ -73,6 +73,8 @@ auto messageTypeName(MessageType type) -> std::string_view {
         case MessageType::kGetBlocks:   return "GETBLOCKS";
         case MessageType::kGetData:     return "GETDATA";
         case MessageType::kInvBlock:    return "INVBLOCK";
+        case MessageType::kGetHeaders:  return "GETHEADERS";
+        case MessageType::kHeaders:     return "HEADERS";
         case MessageType::kTx:          return "TX";
         case MessageType::kInvTx:       return "INVTX";
         case MessageType::kGetTx:       return "GETTX";
@@ -282,6 +284,21 @@ auto WirePacket::createInvBlock(std::span<const blockchain::Hash256> hashes) -> 
         payload.insert(payload.end(), hash.begin(), hash.end());
     }
     return WirePacket(MessageType::kInvBlock, std::move(payload));
+}
+
+auto WirePacket::createGetHeaders(std::span<const blockchain::Hash256> locator_hashes,
+                                           const blockchain::Hash256& stop_hash) -> WirePacket {
+    ByteVec payload;
+    writeLE<std::uint16_t>(payload, static_cast<std::uint16_t>(locator_hashes.size()));
+    for (const auto& hash : locator_hashes) {
+        payload.insert(payload.end(), hash.begin(), hash.end());
+    }
+    payload.insert(payload.end(), stop_hash.begin(), stop_hash.end());
+    return WirePacket(MessageType::kGetHeaders, std::move(payload));
+}
+
+auto WirePacket::createHeaders(blockchain::ByteVec serialized_headers) -> WirePacket {
+    return WirePacket(MessageType::kHeaders, std::move(serialized_headers));
 }
 
 auto WirePacket::createGetData(const blockchain::Hash256& block_hash) -> WirePacket {

@@ -55,10 +55,12 @@ enum class MessageType : std::uint16_t {
 
     // --- Block Propagation ---
     kBlock      = 0x0020,    ///< Full block
-    kBlockHeader = 0x0021,   ///< Block header only (headers-first sync)
+    kBlockHeader = 0x0021,   ///< Single block header (deprecated, use kHeaders)
     kGetBlocks  = 0x0022,    ///< Request block hashes (by height range)
     kGetData    = 0x0023,    ///< Request full block data (by hash)
     kInvBlock   = 0x0024,    ///< Inventory: announce new block hash
+    kGetHeaders = 0x0025,    ///< Request a batch of headers (by hash locator)
+    kHeaders    = 0x0026,    ///< A batch of block headers (response to kGetHeaders)
 
     // --- Transaction Propagation ---
     kTx         = 0x0030,    ///< Full transaction

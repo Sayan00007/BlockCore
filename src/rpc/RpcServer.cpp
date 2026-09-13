@@ -3,6 +3,7 @@
 #include "blockcore/core/Crypto.hpp"
 #include "blockcore/core/Address.hpp"
 #include "blockcore/util/Logger.hpp"
+#include "blockcore/util/Config.hpp"
 
 #include <httplib.h>
 #include <nlohmann/json.hpp>
@@ -112,6 +113,24 @@ void RpcServer::stop() {
 // Request Handling
 // ==============================================================================
 
+namespace {
+std::string base64_encode(const std::string &in) {
+    std::string out;
+    int val = 0, valb = -6;
+    for (char c : in) {
+        val = (val << 8) + static_cast<unsigned char>(c);
+        valb += 8;
+        while (valb >= 0) {
+            out.push_back("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[(val >> valb) & 0x3F]);
+            valb -= 6;
+        }
+    }
+    if (valb > -6) out.push_back("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[((val << 8) >> (valb + 8)) & 0x3F]);
+    while (out.size() % 4) out.push_back('=');
+    return out;
+}
+} // namespace
+
 void RpcServer::Impl::handleRequest(const httplib::Request& req, httplib::Response& res) {
     res.set_header("Content-Type", "application/json");
     res.set_header("Access-Control-Allow-Origin", "*");
@@ -120,6 +139,22 @@ void RpcServer::Impl::handleRequest(const httplib::Request& req, httplib::Respon
         {"jsonrpc", "2.0"},
         {"id", nullptr}
     };
+
+    auto& config = util::Config::instance();
+    std::string rpcuser = config.getString("rpcuser");
+    std::string rpcpassword = config.getString("rpcpassword");
+
+    // Enforce basic auth if credentials are set
+    if (!rpcuser.empty() && !rpcpassword.empty()) {
+        std::string expected_auth = "Basic " + base64_encode(rpcuser + ":" + rpcpassword);
+        if (!req.has_header("Authorization") || req.get_header_value("Authorization") != expected_auth) {
+            res.status = 401;
+            res.set_header("WWW-Authenticate", "Basic realm=\"BlockCore RPC\"");
+            response["error"] = {{"code", RPC_INVALID_REQUEST}, {"message", "Unauthorized"}};
+            res.body = response.dump();
+            return;
+        }
+    }
 
     try {
         auto parsed = json::parse(req.body);
@@ -134,7 +169,7 @@ void RpcServer::Impl::handleRequest(const httplib::Request& req, httplib::Respon
             response["id"] = parsed["id"];
         }
 
-        std::string method = parsed["method"].get<std::string>();
+        std::string method = parsed["method"];
         json params = parsed.contains("params") ? parsed["params"] : json::array();
 
         json result;

@@ -115,6 +115,13 @@ public:
     /// Reply with a list of block hashes (inventory)
     [[nodiscard]] static auto createInvBlock(std::span<const blockchain::Hash256> hashes) -> WirePacket;
 
+    /// Request a batch of block headers
+    [[nodiscard]] static auto createGetHeaders(std::span<const blockchain::Hash256> locator_hashes,
+                                               const blockchain::Hash256& stop_hash) -> WirePacket;
+
+    /// Reply with a batch of headers
+    [[nodiscard]] static auto createHeaders(blockchain::ByteVec serialized_headers) -> WirePacket;
+
     /// Request full block data by hash
     [[nodiscard]] static auto createGetData(const blockchain::Hash256& block_hash) -> WirePacket;
 

@@ -29,6 +29,9 @@ auto Chain::initialize(std::shared_ptr<IStorageEngine> storage) -> VoidResult {
     blocks_.push_back(shared_genesis);
     block_index_[hash] = shared_genesis;
     
+    // Initialize BlockTree
+    block_tree_.init(shared_genesis);
+    
     auto undo_res = applyBlockToUtxo(*shared_genesis, 0);
     if (!undo_res.has_value()) return std::unexpected(undo_res.error());
     
@@ -157,6 +160,16 @@ auto Chain::addBlock(std::unique_ptr<Block> block) -> VoidResult {
         blocks_.push_back(shared_block);
         block_index_[hash] = shared_block;
         
+        // Add to block tree
+        BlockIndex* index = block_tree_.getIndex(hash);
+        if (!index) {
+            index = block_tree_.addHeader(shared_block->header());
+        }
+        if (index) {
+            index->setBlockData(shared_block);
+            block_tree_.setBestValidTip(index);
+        }
+
         undo_blocks_.push_back(std::move(undo_res.value()));
         if (undo_blocks_.size() > kMaxReorgDepth) {
             undo_blocks_.pop_front();
