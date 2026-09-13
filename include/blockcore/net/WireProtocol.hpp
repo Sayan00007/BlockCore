@@ -118,6 +118,17 @@ public:
     /// Request full block data by hash
     [[nodiscard]] static auto createGetData(const blockchain::Hash256& block_hash) -> WirePacket;
 
+    // --- Transactions ---
+    [[nodiscard]] static auto createInvTx(std::span<const blockchain::Hash256> tx_hashes) -> WirePacket;
+    [[nodiscard]] static auto createGetTx(const blockchain::Hash256& tx_hash) -> WirePacket;
+
+    // --- Peer Discovery ---
+    /// Request peer addresses
+    [[nodiscard]] static auto createGetAddr() -> WirePacket;
+
+    /// Reply with peer addresses (list of host:port strings)
+    [[nodiscard]] static auto createAddr(std::span<const std::string> addresses) -> WirePacket;
+
 private:
     WireHeader            header_{};
     blockchain::ByteVec   payload_{};

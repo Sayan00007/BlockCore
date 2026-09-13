@@ -45,6 +45,11 @@ public:
     [[nodiscard]] auto hasBlock(const Hash256& hash) const noexcept -> bool override;
     [[nodiscard]] auto lastBlockHeight() const -> std::optional<BlockHeight> override;
 
+    // --- UTXO ---
+    [[nodiscard]] auto applyUtxoDiff(
+        const std::vector<std::pair<TxOutPoint, UtxoEntry>>& added,
+        const std::vector<TxOutPoint>& removed) -> VoidResult override;
+
     // --- Metadata ---
     [[nodiscard]] auto storeMetadata(std::string_view key,
                                       ByteSpan value) -> VoidResult override;

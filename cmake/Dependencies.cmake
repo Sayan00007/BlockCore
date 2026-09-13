@@ -130,3 +130,32 @@ FetchContent_Declare(
 set(CLI11_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(CLI11_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(cli11)
+
+# ==============================================================================
+# 7. cpp-httplib (Header-only HTTP/HTTPS server and client; for JSON-RPC)
+# ==============================================================================
+
+FetchContent_Declare(
+    cpp_httplib
+    GIT_REPOSITORY  https://github.com/yhirose/cpp-httplib.git
+    GIT_TAG         v0.18.1
+    GIT_SHALLOW     TRUE
+)
+
+FetchContent_MakeAvailable(cpp_httplib)
+
+# ==============================================================================
+# 8. LevelDB (On-disk Key-Value Store; for persistent blockchain storage)
+# ==============================================================================
+
+FetchContent_Declare(
+    leveldb
+    GIT_REPOSITORY  https://github.com/google/leveldb.git
+    GIT_TAG         1.23
+    GIT_SHALLOW     TRUE
+)
+
+set(LEVELDB_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(LEVELDB_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(leveldb)
+

@@ -106,6 +106,11 @@ blockcore_add_test(test_binary_storage
     BlockCore::Storage
 )
 
+blockcore_add_test(test_leveldb_storage
+    storage/test_leveldb_storage.cpp
+    BlockCore::Storage
+)
+
 # ==============================================================================
 # Networking Module Tests
 # ==============================================================================

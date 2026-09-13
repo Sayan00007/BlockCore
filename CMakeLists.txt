@@ -88,6 +88,10 @@ add_subdirectory(src/net)
 # blockchain::wallet — Wallet, address generation, key management
 add_subdirectory(src/wallet)
 
+# blockchain::rpc — JSON-RPC Server
+add_subdirectory(src/rpc)
+add_subdirectory(src/mining)
+
 # ==============================================================================
 # Executable Targets
 # ==============================================================================

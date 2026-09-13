@@ -46,6 +46,13 @@ docker compose logs -f          # Stream logs
 docker compose down -v          # Tear down
 ```
 
+### Cloud Deployment Guidelines
+
+When deploying `blockcore_node` to a cloud provider (AWS, GCP, Azure, etc.) or a public VPS, adhere to the following network architecture and security rules:
+
+1. **P2P Port (Default `8333`):** This port **must** be open to the internet (0.0.0.0/0) in your cloud firewall/security groups. This allows the node to connect to peers and participate in the network.
+2. **RPC Port (Default `8332`):** This port **MUST NOT** be exposed to the public internet. It should be strictly bound to `localhost` (`127.0.0.1`) or a secure internal VPC network. Access to the RPC port grants full control over the node's wallet and operations. Use SSH tunneling to interact with the RPC server remotely.
+
 ### Sanitizer Builds
 
 ```bash

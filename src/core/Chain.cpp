@@ -2,8 +2,11 @@
 // BlockCore — Chain Implementation
 // ==============================================================================
 
+#include "blockcore/core/Block.hpp"
 #include "blockcore/core/Chain.hpp"
+#include "blockcore/core/Address.hpp"
 #include "blockcore/core/Crypto.hpp"
+#include "blockcore/storage/IStorageEngine.hpp"
 #include "blockcore/util/Logger.hpp"
 
 #include <chrono>
@@ -82,6 +85,30 @@ auto Chain::getUtxo(const TxOutPoint& outpoint) const -> std::optional<UtxoEntry
         return it->second;
     }
     return std::nullopt;
+}
+
+auto Chain::getUtxosByAddress(const Address& address) const -> std::vector<std::pair<TxOutPoint, UtxoEntry>> {
+    std::vector<std::pair<TxOutPoint, UtxoEntry>> result;
+    const auto& hash = address.getHash();
+    
+    std::shared_lock lock(chain_mutex_);
+    for (const auto& [outpoint, entry] : utxo_set_) {
+        const auto& script = entry.output.pubkey_script;
+        bool is_p2pkh = script.size() == 25 &&
+                        script[0] == std::byte{0x76} &&
+                        script[1] == std::byte{0xA9} &&
+                        script[2] == std::byte{0x14} &&
+                        script[23] == std::byte{0x88} &&
+                        script[24] == std::byte{0xAC};
+                        
+        if (is_p2pkh && std::equal(hash.begin(), hash.end(), script.begin() + 3)) {
+            result.push_back({outpoint, entry});
+        } else if (script.size() == hash.size() && std::equal(script.begin(), script.end(), hash.begin())) {
+            // Fallback for old simple hash format
+            result.push_back({outpoint, entry});
+        }
+    }
+    return result;
 }
 
 auto Chain::hasUtxo(const TxOutPoint& outpoint) const noexcept -> bool {
@@ -238,15 +265,18 @@ auto Chain::applyBlockToUtxo(const Block& block, BlockHeight height) -> Result<U
     UndoBlock undo;
     undo.block_hash = block.hash();
     
+    std::vector<std::pair<TxOutPoint, UtxoEntry>> added;
+    std::vector<TxOutPoint> removed;
+
     for (const auto& tx : block.transactions()) {
         if (!tx.isCoinbase()) {
             for (const auto& input : tx.inputs()) {
                 auto it = utxo_set_.find(input.prev_output);
                 if (it == utxo_set_.end()) {
-                    // This shouldn't happen if validateTransaction passed, but just in case
                     return makeError(ErrorCode::kInvalidTxInput);
                 }
                 undo.spent_utxos.push_back({input.prev_output, it->second});
+                removed.push_back(input.prev_output);
                 utxo_set_.erase(it);
             }
         }
@@ -254,7 +284,15 @@ auto Chain::applyBlockToUtxo(const Block& block, BlockHeight height) -> Result<U
         auto tx_hash = tx.hash();
         for (std::uint32_t i = 0; i < tx.outputs().size(); ++i) {
             TxOutPoint outpoint{tx_hash, i};
-            utxo_set_[outpoint] = UtxoEntry{tx.outputs()[i], height, tx.isCoinbase()};
+            UtxoEntry entry{tx.outputs()[i], height, tx.isCoinbase()};
+            added.push_back({outpoint, entry});
+            utxo_set_[outpoint] = std::move(entry);
+        }
+    }
+    
+    if (storage_) {
+        if (auto res = storage_->applyUtxoDiff(added, removed); !res) {
+            return makeError(ErrorCode::kStorageWriteFailed, "Failed to apply UTXO diff");
         }
     }
     
@@ -262,15 +300,27 @@ auto Chain::applyBlockToUtxo(const Block& block, BlockHeight height) -> Result<U
 }
 
 auto Chain::revertBlockFromUtxo(const Block& block, const UndoBlock& undo_data) -> VoidResult {
+    std::vector<std::pair<TxOutPoint, UtxoEntry>> added;
+    std::vector<TxOutPoint> removed;
+
     for (const auto& tx : block.transactions()) {
         auto tx_hash = tx.hash();
         for (std::uint32_t i = 0; i < tx.outputs().size(); ++i) {
-            utxo_set_.erase(TxOutPoint{tx_hash, i});
+            TxOutPoint outpoint{tx_hash, i};
+            removed.push_back(outpoint);
+            utxo_set_.erase(outpoint);
         }
     }
     
     for (const auto& spent : undo_data.spent_utxos) {
+        added.push_back(spent);
         utxo_set_[spent.first] = spent.second;
+    }
+    
+    if (storage_) {
+        if (auto res = storage_->applyUtxoDiff(added, removed); !res) {
+            return makeError(ErrorCode::kStorageWriteFailed, "Failed to revert UTXO diff");
+        }
     }
     
     return {};

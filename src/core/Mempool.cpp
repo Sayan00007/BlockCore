@@ -66,6 +66,15 @@ auto Mempool::size() const -> std::size_t {
     return transactions_.size();
 }
 
+auto Mempool::getTransaction(const Hash256& tx_hash) const -> std::optional<Transaction> {
+    std::scoped_lock lock(mempool_mutex_);
+    auto it = transactions_.find(tx_hash);
+    if (it != transactions_.end()) {
+        return it->second.clone(); // deep copy since Transaction is move-only
+    }
+    return std::nullopt;
+}
+
 void Mempool::clear() {
     std::scoped_lock lock(mempool_mutex_);
     transactions_.clear();

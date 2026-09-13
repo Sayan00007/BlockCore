@@ -82,19 +82,20 @@ public:
     [[nodiscard]] virtual auto lastBlockHeight() const -> std::optional<BlockHeight> = 0;
 
     // =========================================================================
-    // UTXO Set Persistence (optional — in-memory fallback is acceptable)
+    // UTXO Set Persistence (Incremental)
     // =========================================================================
 
-    /// Persist the UTXO set snapshot (for fast restart)
-    [[nodiscard]] virtual auto storeUtxoSet(
-        const std::unordered_map<TxOutPoint, UtxoEntry, TxOutPointHash>& utxo_set)
-        -> VoidResult {
-        // Default: no-op (UTXO set rebuilt from blocks on startup)
-        (void)utxo_set;
+    /// Persist the incremental UTXO diffs per block
+    [[nodiscard]] virtual auto applyUtxoDiff(
+        const std::vector<std::pair<TxOutPoint, UtxoEntry>>& added,
+        const std::vector<TxOutPoint>& removed) -> VoidResult {
+        // Default: no-op
+        (void)added;
+        (void)removed;
         return {};
     }
 
-    /// Load a persisted UTXO set snapshot
+    /// Load the full persisted UTXO set snapshot
     [[nodiscard]] virtual auto loadUtxoSet()
         -> Result<std::unordered_map<TxOutPoint, UtxoEntry, TxOutPointHash>> {
         return makeError(ErrorCode::kNotImplemented, "UTXO persistence not supported");

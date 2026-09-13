@@ -20,11 +20,13 @@ public:
     /// Total available balance across all addresses in the wallet
     [[nodiscard]] auto getBalance() const -> Amount;
 
-    /// Creates and signs a transaction to send `amount` to `to_address` with a given `fee`
-    /// This selects UTXOs, creates outputs, and signs inputs.
     [[nodiscard]] auto createTransaction(const core::Address& to_address, 
                                          Amount amount, 
                                          Amount fee) -> Result<std::unique_ptr<core::Transaction>>;
+
+
+
+    [[nodiscard]] auto getWallet() const -> std::shared_ptr<Wallet> { return wallet_; }
 
 private:
     std::shared_ptr<Wallet> wallet_;

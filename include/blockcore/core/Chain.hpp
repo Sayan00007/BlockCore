@@ -125,6 +125,9 @@ public:
     /// Look up a UTXO by outpoint
     [[nodiscard]] auto getUtxo(const TxOutPoint& outpoint) const -> std::optional<UtxoEntry>;
 
+    /// Get all UTXOs for a specific address
+    [[nodiscard]] auto getUtxosByAddress(const class Address& address) const -> std::vector<std::pair<TxOutPoint, UtxoEntry>>;
+
     /// Check if a UTXO exists
     [[nodiscard]] auto hasUtxo(const TxOutPoint& outpoint) const noexcept -> bool;
 

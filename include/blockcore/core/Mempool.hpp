@@ -22,6 +22,7 @@
 
 #include <cstddef>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -62,6 +63,9 @@ public:
 
     /// Number of transactions in the pool
     [[nodiscard]] auto size() const -> std::size_t;
+
+    /// Retrieve a transaction by hash (if it exists)
+    [[nodiscard]] auto getTransaction(const Hash256& tx_hash) const -> std::optional<Transaction>;
 
     /// Remove all transactions
     void clear();

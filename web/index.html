@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BlockCoin - Node Dashboard</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar">
+            <div class="logo">
+                <div class="logo-icon"></div>
+                <h1>BlockCoin</h1>
+            </div>
+            <nav>
+                <button class="nav-btn active" data-tab="dashboard">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+                    Dashboard
+                </button>
+                <button class="nav-btn" data-tab="wallet">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>
+                    Wallet
+                </button>
+                <button class="nav-btn" data-tab="explorer">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+                    Network
+                </button>
+            </nav>
+            <div class="status-indicator">
+                <div class="dot pulsing"></div>
+                <span id="node-status">Node Online</span>
+            </div>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="content">
+            <!-- Dashboard Tab -->
+            <section id="dashboard" class="tab-content active">
+                <header>
+                    <h2>Overview</h2>
+                    <p>Current state of your BlockCoin node.</p>
+                </header>
+                <div class="grid-cards">
+                    <div class="card glass-card">
+                        <h3>Block Height</h3>
+                        <div class="value" id="dash-blocks">--</div>
+                    </div>
+                    <div class="card glass-card">
+                        <h3>Connected Peers</h3>
+                        <div class="value" id="dash-peers">--</div>
+                    </div>
+                    <div class="card glass-card full-width">
+                        <h3>Best Block Hash</h3>
+                        <div class="value hash-value" id="dash-besthash">--</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Wallet Tab -->
+            <section id="wallet" class="tab-content">
+                <header>
+                    <h2>Wallet Manager</h2>
+                    <p>Manage your BXC balance and transactions.</p>
+                </header>
+                <div class="grid-cards">
+                    <div class="card glass-card balance-card">
+                        <h3>Available Balance</h3>
+                        <div class="value balance-value"><span id="wallet-balance">0</span> <span class="currency">BXC</span></div>
+                        <button id="btn-mine-block" class="btn primary" style="margin-top: 1rem; padding: 0.5rem; display: flex; align-items: center; justify-content: center; gap: 0.5rem;">
+                            <span>⛏️ Mine Block (Proof of Work)</span>
+                        </button>
+                    </div>
+                    <div class="card glass-card form-card">
+                        <h3>Receive BXC</h3>
+                        <p>Generate a new address to receive funds.</p>
+                        <button id="btn-new-address" class="btn primary">Generate Address</button>
+                        <div id="new-address-result" class="result-box hidden"></div>
+                    </div>
+                    <div class="card glass-card form-card full-width">
+                        <h3>Send BXC</h3>
+                        <form id="send-form">
+                            <div class="input-group">
+                                <label for="send-address">Recipient Address</label>
+                                <input type="text" id="send-address" placeholder="C..." required>
+                            </div>
+                            <div class="input-group">
+                                <label for="send-amount">Amount (BXC)</label>
+                                <input type="number" id="send-amount" min="1" step="1" required>
+                            </div>
+                            <button type="submit" class="btn primary">Send Transaction</button>
+                            <div id="send-result" class="result-box hidden"></div>
+                        </form>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Explorer Tab -->
+            <section id="explorer" class="tab-content">
+                <header>
+                    <h2>Network Peers</h2>
+                    <p>Live view of connected P2P nodes.</p>
+                </header>
+                <div class="card glass-card">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Node ID</th>
+                                <th>IP Address</th>
+                            </tr>
+                        </thead>
+                        <tbody id="peers-table-body">
+                            <!-- Populated via JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </main>
+    </div>
+    <script src="app.js"></script>
+</body>
+</html>

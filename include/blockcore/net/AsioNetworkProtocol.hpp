@@ -42,8 +42,15 @@ public:
     void stop() override;
     [[nodiscard]] auto isRunning() const noexcept -> bool override;
 
+    /// Attempt to connect to a new peer at runtime
+    void connectToPeer(const std::string& host, std::uint16_t port);
+
     void broadcastBlock(const core::SharedBlock& block) override;
     void broadcastTransaction(const core::Transaction& tx) override;
+    
+    // Broadcast lightweight inventory instead of full tx
+    void broadcastInvTx(const std::vector<blockchain::Hash256>& tx_hashes);
+
     void sendBlock(const PeerInfo& peer, const core::SharedBlock& block) override;
 
     [[nodiscard]] auto connectedPeers() const -> std::vector<PeerInfo> override;
@@ -60,9 +67,12 @@ public:
     void onPeerDisconnected(PeerDisconnectedCallback callback) override;
 
 private:
+    void startPingTimer();
+
     std::atomic<bool> is_running_{false};
 
     asio::io_context ioc_;
+    asio::steady_timer ping_timer_;
     util::ThreadPool& workers_;
     
     PeerManager manager_;

@@ -51,20 +51,31 @@ void PeerServer::doAccept() {
     acceptor_.async_accept(
         [this](std::error_code ec, asio::ip::tcp::socket socket) {
             if (!ec) {
-                auto session = std::make_shared<PeerSession>(std::move(socket), true);
-                manager_.addPeer(session);
+                auto ip = socket.remote_endpoint().address().to_string();
+                if (manager_.isBanned(ip)) {
+                    LOG_WARN("Rejected connection from banned IP: " + ip);
+                    std::error_code close_ec;
+                    socket.close(close_ec);
+                } else if (manager_.isFull()) {
+                    LOG_WARN("Max peers reached (" + std::to_string(PeerManager::kMaxPeers) + "), rejecting connection from " + ip);
+                    std::error_code close_ec;
+                    socket.close(close_ec);
+                } else {
+                    auto session = std::make_shared<PeerSession>(std::move(socket), true);
+                    manager_.addPeer(session);
 
-                session->start(
-                    [this](std::shared_ptr<PeerSession> s, WirePacket packet) {
-                        dispatcher_.dispatch(s, std::move(packet));
-                    },
-                    [this](std::shared_ptr<PeerSession> s, std::error_code error) {
-                        if (error != asio::error::eof && error != asio::error::connection_reset) {
-                            LOG_WARN("Peer error " + s->endpointStr() + ": " + error.message());
+                    session->start(
+                        [this](std::shared_ptr<PeerSession> s, WirePacket packet) {
+                            dispatcher_.dispatch(s, std::move(packet));
+                        },
+                        [this](std::shared_ptr<PeerSession> s, std::error_code error) {
+                            if (error != asio::error::eof && error != asio::error::connection_reset) {
+                                LOG_WARN("Peer error " + s->endpointStr() + ": " + error.message());
+                            }
+                            manager_.removePeer(s->endpointStr());
                         }
-                        manager_.removePeer(s->endpointStr());
-                    }
-                );
+                    );
+                }
             } else if (ec != asio::error::operation_aborted) {
                 LOG_ERROR("Accept failed: " + ec.message());
             }

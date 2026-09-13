@@ -304,3 +304,95 @@ PHASE 10: Wallet Management & Cryptocurrency (BXC)
   - Fixed static teardown crash with spdlog.
   - All 104+ tests passing and wallet commands verified manually via CLI.
 
+
+Phase 10 (Part 2): Implemented JSON-RPC Server.
+
+Phase 10 (Part 3): Implemented Web-Based Graphical User Interface (GUI).
+
+================================================================================
+PHASE 11: Real P2PKH Currency Transfer & Mempool Integration
+================================================================================
+
+[2026-09-13 00:17 IST] PHASE 11 — COMPLETED
+  - Integrated Mempool with RpcServer and Miner for end-to-end transaction flow.
+  - RpcServer's `sendtoaddress` now adds transactions to the local Mempool.
+  - Miner's `generateBlock` now pulls pending transactions from the Mempool
+    and includes them in mined blocks alongside the coinbase transaction.
+  - Merkle root computation updated to use `core::computeMerkleRoot` over all
+    block transactions (coinbase + mempool txs).
+  - Added `Transaction::clone()` method to support deep-copying move-only txs.
+  - `chain.onBlockAccepted` callback now calls `mempool.removeConfirmed()`
+    to clear mined transactions from the pool.
+  - Verified real P2PKH transfer end-to-end via RPC:
+      1. Mined block 1 → wallet funded with 50 BXC.
+      2. Generated new recipient address.
+      3. `sendtoaddress` for 25 BXC (+ 1000 satoshi fee) → tx added to mempool.
+      4. Mined block 2 → tx pulled from mempool and included in block.
+      5. `getbalance` returned 99.99999 BXC (9999999000 satoshis), confirming
+         correct UTXO tracking with coinbase rewards, sent amount, change, and fees.
+
+Phase 12 (P2P Networking Enhancements) implementation is complete! Added transaction relay functionality via P2P (Tx/Mempool sync), Peer Discovery using GetAddr/Addr wire messages, connection limits max 125 peers, keepalive Ping/Pong timer (60 seconds), ddnode and getmempoolinfo RPC endpoints, and a persistent ban list to mitigate misbehaving peers.
+================================================================================
+PHASE 13: Memory Pooling (Mempool) Enhancements
+================================================================================
+
+[2026-09-13 11:34 IST] PHASE 13 — COMPLETED
+  - Established `Mempool` structure with thread-safe validation (lock hierarchy level 1) to pool unconfirmed transactions.
+  - Implemented `addTransaction` to validate against current UTXO set and reject duplicates.
+  - Miner pull transactions efficiently and `chain.onBlockAccepted` cleans confirmed ones.
+
+================================================================================
+PHASE 14: Network Bootstrapping & DNS Seeds
+================================================================================
+
+[2026-09-13 11:34 IST] PHASE 14 — COMPLETED
+  - Created `NetworkParams` singleton providing RegTest, TestNet, and MainNet constants (magic bytes, default ports, DNS seeds).
+  - Wired `PeerClient` to automatically dial bootstrap seeds on startup to join the network.
+  - Built network dynamic port lookups and `MessageDispatcher::AddKnownAddressCallback` logic for continuous peer discovery.
+  - Fixed Windows Defender (Smart App Control) build exclusions to resume development.
+
+================================================================================
+PHASE 15: Mempool Syncing & Transaction Relays
+================================================================================
+
+[2026-09-13 13:10 IST] PHASE 15 — COMPLETED
+  - Upgraded P2P transaction propagation to use the efficient `InvTx -> GetTx -> Tx` lifecycle instead of broadcasting full transactions.
+  - Implemented `createInvTx` and `createGetTx` serialization in `WireProtocol`.
+  - Extended `MessageDispatcher` to handle inventory lists. If a peer sends a hash for a transaction not in the local Mempool, the node requests it via `GetTx`.
+  - Enhanced `Mempool` with `getTransaction(hash)` to serve incoming `GetTx` requests.
+  - Updated `RpcServer` and `main.cpp` node core to broadcast lightweight `InvTx` (inventory) packets rather than full `Tx` packets upon receiving new user transactions.
+
+================================================================================
+PHASE 16: Containerization & Cloud Deployment
+================================================================================
+
+[2026-09-13 13:26 IST] PHASE 16 — COMPLETED
+  - Verified the existing `Dockerfile` which robustly uses a 3-stage build process (builder, test, and minimal Ubuntu 24.04 runtime).
+  - Verified the existing `docker-compose.yml` setup which effortlessly orchestrates a robust 3-node local testnet.
+  - Documented strict **Cloud Deployment Guidelines** in the `README.md`, emphasizing that the P2P port (8333) should be exposed publicly while strictly firewalling the RPC port (8332) to prevent unauthorized wallet access.
+Phase 17 Part 3 Completed:
+- Added blockcore_cli executable to src/cli/CMakeLists.txt.
+- Implemented cli_main.cpp with commands: info, getnewaddress, balance, send.
+- Modified RpcServer.cpp in previous step to handle listunspent and sendrawtransaction.
+- Rebuilt project with CMake and Ninja.
+- Tested blockcore_cli commands successfully against running node.
+
+================================================================================
+[2026-09-13 15:40 IST] Phase 18: Mining Infrastructure (IMPLEMENTATION) Completed
+================================================================================
+* Extracted \createCoinbaseTx\ to public scope in \Miner.hpp\ and \Miner.cpp\.
+* Implemented \getminingwork\ and \submitblock\ JSON-RPC endpoints in \RpcServer.cpp\.
+* Created a standalone Python CPU Miner (\scripts/external_miner.py\) compatible with BlockCore's RPC interface.
+* Correctly integrated BlockCore's CompactSize encoding and big-endian difficulty target evaluation (\
+Bits\) into the Python miner.
+* Tested the miner against the local C++ node (temporarily lowering difficulty in \NetworkParams.cpp\), successfully mining and submitting Block #1.
+* Restored original genesis network difficulty in \NetworkParams.cpp\.
+
+================================================================================
+[2026-09-13 15:56 IST] Phase 19: Stratum Protocol Proxy Completed
+================================================================================
+* Built a standalone Python asyncio Stratum proxy server (\scripts/stratum_proxy.py\) bridging TCP Stratum to HTTP JSON-RPC.
+* Implemented standard Stratum line-delimited JSON-RPC methods (\mining.subscribe\, \mining.authorize\, \mining.notify\, \mining.submit\).
+* Created a multithreaded test miner (\scripts/stratum_miner.py\) to connect to the Stratum proxy over TCP.
+* Tested end-to-end functionality (temporarily lowering difficulty in \NetworkParams.cpp\), verifying the proxy polls for new jobs, notifies miners, receives valid nonces, and correctly reconstructs the full block and submits it to the BlockCore node.
+* Reverted test difficulty in \NetworkParams.cpp\ back to genesis defaults.

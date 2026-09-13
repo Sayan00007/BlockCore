@@ -16,6 +16,7 @@ target_sources(blockcore_core
         Miner.cpp
         Base58.cpp
         Address.cpp
+        NetworkParams.cpp
 )
 
 target_include_directories(blockcore_core

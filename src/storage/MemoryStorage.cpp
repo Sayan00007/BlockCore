@@ -107,7 +107,13 @@ auto MemoryStorage::loadMetadata(std::string_view key) -> Result<ByteVec> {
 }
 
 auto MemoryStorage::flush() -> VoidResult {
-    // No-op for in-memory storage
+    // No-op for memory storage
+    return {};
+}
+
+auto MemoryStorage::applyUtxoDiff(const std::vector<std::pair<TxOutPoint, UtxoEntry>>& /*added*/,
+                                  const std::vector<TxOutPoint>& /*removed*/) -> VoidResult {
+    // Memory storage doesn't persist UTXOs in this mock implementation
     return {};
 }
 

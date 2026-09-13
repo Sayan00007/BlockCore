@@ -131,6 +131,8 @@ public:
     /// Broadcast a transaction to all connected peers
     virtual void broadcastTransaction(const blockchain::core::Transaction& tx) = 0;
 
+    virtual void broadcastInvTx(const std::vector<blockchain::Hash256>& tx_hashes) = 0;
+
     /// Send a block to a specific peer
     virtual void sendBlock(const PeerInfo& peer,
                            const blockchain::core::SharedBlock& block) = 0;

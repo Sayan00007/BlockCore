@@ -5,12 +5,14 @@
 #include "blockcore/core/Chain.hpp"
 #include "blockcore/core/Mempool.hpp"
 #include "blockcore/core/Miner.hpp"
-#include "blockcore/storage/MemoryStorage.hpp"
+#include "blockcore/core/NetworkParams.hpp"
+#include "blockcore/storage/LevelDbStorage.hpp"
 #include "blockcore/net/AsioNetworkProtocol.hpp"
 #include "blockcore/util/Logger.hpp"
 #include "blockcore/util/ThreadPool.hpp"
 #include "blockcore/wallet/Wallet.hpp"
 #include "blockcore/wallet/WalletManager.hpp"
+#include "blockcore/rpc/RpcServer.hpp"
 
 #include <CLI/CLI.hpp>
 #include <atomic>
@@ -42,16 +44,15 @@ int main(int argc, char** argv) {
     // --- CLI Parsing ---
     CLI::App app{"BlockCore Node - P2P Blockchain implementation"};
 
-    std::uint16_t port = kDefaultP2PPort;
+    std::uint16_t port = core::NetworkParams::active().defaultPort();
     std::string data_dir = "";
     std::vector<std::string> seed_nodes;
     bool debug_log = false;
 
-    app.add_option("-p,--port", port, "P2P listen port")
-       ->default_val(kDefaultP2PPort);
+    app.add_option("-p,--port", port, "P2P listen port");
        
     app.add_option("-d,--datadir", data_dir, "Data directory for blocks and logs")
-       ->default_val("");
+       ->default_val("./data");
 
     app.add_option("-s,--seed", seed_nodes, "Seed node(s) to connect to (format: host:port)");
 
@@ -85,7 +86,7 @@ int main(int argc, char** argv) {
         LOG_INFO("Initialized thread pool with " + std::to_string(workers.workerCount()) + " workers");
 
         // 2. Storage
-        auto storage = std::make_shared<core::MemoryStorage>();
+        auto storage = std::make_shared<storage::LevelDbStorage>();
         if (auto res = storage->open(data_dir); !res) {
             LOG_FATAL("Failed to open storage: " + std::string(res.error().message()));
             return 1;
@@ -194,13 +195,35 @@ int main(int argc, char** argv) {
             }
         });
 
-        // When the chain accepts a new block (mined or received), broadcast it to peers
-        chain.onBlockAccepted([&network](const core::SharedBlock& block, BlockHeight height) {
-            LOG_INFO("Chain accepted block at height " + std::to_string(height));
-            network.broadcastBlock(block);
+        // When we receive a transaction from the network, add it to the mempool
+        network.onTransactionReceived([&mempool, &network](core::Transaction tx, const net::PeerInfo& peer) {
+            LOG_DEBUG("Received transaction " + core::crypto::hashToHex(tx.hash()) + " from peer " + peer.address);
+            
+            auto tx_hash = tx.hash();
+            
+            if (auto res = mempool.addTransaction(std::move(tx)); res) {
+                // If it was successfully added to the mempool (meaning it is valid and new), broadcast its inventory
+                network.broadcastInvTx({tx_hash});
+            } else {
+                if (res.error() != blockchain::ErrorCode::kAlreadyExists) {
+                    LOG_WARN("Rejected transaction from peer " + peer.address + ": " + std::string(res.error().message()));
+                }
+            }
         });
 
-        // 5. Miner
+        // When the chain accepts a new block (mined or received), broadcast it to peers
+        chain.onBlockAccepted([&network, &mempool](const core::SharedBlock& block, BlockHeight height) {
+            LOG_INFO("Chain accepted block at height " + std::to_string(height));
+            network.broadcastBlock(block);
+            mempool.removeConfirmed(*block);
+        });
+
+        // 5. RPC Server
+        rpc::RpcServer rpc_server(chain, mempool, wallet_manager, &network, workers);
+        std::uint16_t rpc_port = 8332; // Configurable later
+        rpc_server.start(rpc_port);
+
+        // 6. Miner
         std::unique_ptr<core::Miner> miner;
         if (mine_flag) {
             miner = std::make_unique<core::Miner>(chain, mempool);
@@ -218,6 +241,9 @@ int main(int argc, char** argv) {
         }
 
         // --- Graceful Shutdown ---
+        LOG_INFO("Stopping RPC server...");
+        rpc_server.stop();
+
         if (miner && miner->isMining()) {
             LOG_INFO("Stopping miner...");
             miner->stop();

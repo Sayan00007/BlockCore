@@ -4,6 +4,7 @@
 
 #include "blockcore/net/WireProtocol.hpp"
 #include "blockcore/core/Crypto.hpp"
+#include "blockcore/core/NetworkParams.hpp"
 
 #include <cstring>
 #include <string>
@@ -17,10 +18,6 @@ using blockchain::ByteSpan;
 // ==============================================================================
 // Constants
 // ==============================================================================
-
-static constexpr std::array<Byte, 4> kMagicBytes = {
-    Byte{'B'}, Byte{'L'}, Byte{'K'}, Byte{'C'}
-};
 
 static constexpr std::uint32_t kMaxPayloadSize = 16 * 1024 * 1024;  // 16 MB
 
@@ -130,7 +127,7 @@ auto WireHeader::deserialize(ByteSpan data) -> blockchain::Result<WireHeader> {
 }
 
 auto WireHeader::validateMagic() const noexcept -> bool {
-    return magic == kMagicBytes;
+    return magic == core::NetworkParams::active().magicBytes();
 }
 
 // ==============================================================================
@@ -140,7 +137,7 @@ auto WireHeader::validateMagic() const noexcept -> bool {
 WirePacket::WirePacket(MessageType type, ByteVec payload)
     : payload_(std::move(payload))
 {
-    header_.magic = kMagicBytes;
+    header_.magic = core::NetworkParams::active().magicBytes();
     header_.msg_type = type;
     header_.payload_length = static_cast<std::uint32_t>(payload_.size());
     computeChecksum();
@@ -291,6 +288,45 @@ auto WirePacket::createGetData(const blockchain::Hash256& block_hash) -> WirePac
     ByteVec payload;
     payload.insert(payload.end(), block_hash.begin(), block_hash.end());
     return WirePacket(MessageType::kGetData, std::move(payload));
+}
+
+auto WirePacket::createInvTx(std::span<const blockchain::Hash256> tx_hashes) -> WirePacket {
+    ByteVec payload;
+    // Write number of hashes (2 bytes LE)
+    writeLE<std::uint16_t>(payload, static_cast<std::uint16_t>(tx_hashes.size()));
+    // Write each hash (32 bytes raw)
+    for (const auto& hash : tx_hashes) {
+        payload.insert(payload.end(), hash.begin(), hash.end());
+    }
+    return WirePacket(MessageType::kInvTx, std::move(payload));
+}
+
+auto WirePacket::createGetTx(const blockchain::Hash256& tx_hash) -> WirePacket {
+    ByteVec payload;
+    payload.insert(payload.end(), tx_hash.begin(), tx_hash.end());
+    return WirePacket(MessageType::kGetTx, std::move(payload));
+}
+
+auto WirePacket::createGetAddr() -> WirePacket {
+    return WirePacket(MessageType::kGetAddr, ByteVec{});
+}
+
+auto WirePacket::createAddr(std::span<const std::string> addresses) -> WirePacket {
+    ByteVec payload;
+    // Write number of addresses (2 bytes LE)
+    // We cap to max 1000 addresses to avoid oversized packets
+    std::uint16_t count = static_cast<std::uint16_t>(std::min(addresses.size(), static_cast<std::size_t>(1000)));
+    writeLE<std::uint16_t>(payload, count);
+    
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& addr = addresses[i];
+        auto len = static_cast<std::uint8_t>(std::min(addr.size(), static_cast<std::size_t>(255)));
+        payload.push_back(static_cast<Byte>(len));
+        for (std::size_t j = 0; j < len; ++j) {
+            payload.push_back(static_cast<Byte>(addr[j]));
+        }
+    }
+    return WirePacket(MessageType::kAddr, std::move(payload));
 }
 
 }  // namespace blockchain::net

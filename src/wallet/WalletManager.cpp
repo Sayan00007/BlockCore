@@ -1,4 +1,5 @@
 #include "blockcore/wallet/WalletManager.hpp"
+#include "blockcore/core/Crypto.hpp"
 #include "blockcore/core/Transaction.hpp"
 #include "blockcore/util/Logger.hpp"
 
@@ -61,9 +62,14 @@ auto WalletManager::createTransaction(const core::Address& to_address,
     // Create primary output
     core::TxOutput primary_out{};
     primary_out.value = amount;
-    // For now, the pubkey_script is just the 20-byte address hash
+    // Create P2PKH pubkey_script
     const auto& to_hash = to_address.getHash();
-    primary_out.pubkey_script.assign(to_hash.begin(), to_hash.end());
+    primary_out.pubkey_script.push_back(std::byte{0x76}); // OP_DUP
+    primary_out.pubkey_script.push_back(std::byte{0xA9}); // OP_HASH160
+    primary_out.pubkey_script.push_back(std::byte{0x14}); // Push 20 bytes
+    primary_out.pubkey_script.insert(primary_out.pubkey_script.end(), to_hash.begin(), to_hash.end());
+    primary_out.pubkey_script.push_back(std::byte{0x88}); // OP_EQUALVERIFY
+    primary_out.pubkey_script.push_back(std::byte{0xAC}); // OP_CHECKSIG
     outputs.push_back(std::move(primary_out));
 
     // Create change output if needed
@@ -78,7 +84,12 @@ auto WalletManager::createTransaction(const core::Address& to_address,
         change_out.value = collected_amount - target_amount;
         
         const auto& change_hash = addrs[0].getHash();
-        change_out.pubkey_script.assign(change_hash.begin(), change_hash.end());
+        change_out.pubkey_script.push_back(std::byte{0x76}); // OP_DUP
+        change_out.pubkey_script.push_back(std::byte{0xA9}); // OP_HASH160
+        change_out.pubkey_script.push_back(std::byte{0x14}); // Push 20 bytes
+        change_out.pubkey_script.insert(change_out.pubkey_script.end(), change_hash.begin(), change_hash.end());
+        change_out.pubkey_script.push_back(std::byte{0x88}); // OP_EQUALVERIFY
+        change_out.pubkey_script.push_back(std::byte{0xAC}); // OP_CHECKSIG
         outputs.push_back(std::move(change_out));
     }
 
@@ -97,8 +108,21 @@ auto WalletManager::createTransaction(const core::Address& to_address,
         
         for (const auto& addr : wallet_->getAddresses()) {
             const auto& hash = addr.getHash();
-            if (utxo.pubkey_script.size() == hash.size() &&
-                std::equal(utxo.pubkey_script.begin(), utxo.pubkey_script.end(), hash.begin())) {
+            
+            bool is_p2pkh = utxo.pubkey_script.size() == 25 &&
+                            utxo.pubkey_script[0] == std::byte{0x76} &&
+                            utxo.pubkey_script[1] == std::byte{0xA9} &&
+                            utxo.pubkey_script[2] == std::byte{0x14} &&
+                            utxo.pubkey_script[23] == std::byte{0x88} &&
+                            utxo.pubkey_script[24] == std::byte{0xAC};
+            
+            if (is_p2pkh && std::equal(hash.begin(), hash.end(), utxo.pubkey_script.begin() + 3)) {
+                owner_addr = addr;
+                found_owner = true;
+                break;
+            } else if (utxo.pubkey_script.size() == hash.size() &&
+                       std::equal(utxo.pubkey_script.begin(), utxo.pubkey_script.end(), hash.begin())) {
+                // Fallback for old simple hash format
                 owner_addr = addr;
                 found_owner = true;
                 break;
@@ -157,13 +181,24 @@ void WalletManager::onBlockAccepted(const core::SharedBlock& block, BlockHeight 
             // Currently matching the pubkey_script directly against the address hash
             for (const auto& addr : wallet_addresses) {
                 const auto& hash = addr.getHash();
-                if (output.pubkey_script.size() == hash.size() &&
-                    std::equal(output.pubkey_script.begin(), output.pubkey_script.end(), hash.begin())) {
-                    
-                    core::TxOutPoint outpoint{tx.hash(), index};
-                    utxos_[outpoint] = output;
-                    LOG_INFO("Wallet received " + std::to_string(output.value) + " satoshis");
-                    break;
+                
+                // Check if it's a P2PKH script for this address
+                // OP_DUP (0x76) OP_HASH160 (0xA9) PUSH_20 (0x14) <hash> OP_EQUALVERIFY (0x88) OP_CHECKSIG (0xAC)
+                bool is_p2pkh = output.pubkey_script.size() == 25 &&
+                                output.pubkey_script[0] == std::byte{0x76} &&
+                                output.pubkey_script[1] == std::byte{0xA9} &&
+                                output.pubkey_script[2] == std::byte{0x14} &&
+                                output.pubkey_script[23] == std::byte{0x88} &&
+                                output.pubkey_script[24] == std::byte{0xAC};
+                
+                if (is_p2pkh) {
+                    bool hash_matches = std::equal(hash.begin(), hash.end(), output.pubkey_script.begin() + 3);
+                    if (hash_matches) {
+                        core::TxOutPoint outpoint{tx.hash(), index};
+                        utxos_[outpoint] = output;
+                        LOG_INFO("Wallet received " + std::to_string(output.value) + " satoshis");
+                        break;
+                    }
                 }
             }
             index++;

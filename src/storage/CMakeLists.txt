@@ -9,6 +9,7 @@ target_sources(blockcore_storage
     PRIVATE
         BinaryBlockStorage.cpp
         MemoryStorage.cpp
+        LevelDbStorage.cpp
         StorageFactory.cpp
 )
 
@@ -25,4 +26,5 @@ target_link_libraries(blockcore_storage
         BlockCore::CoverageFlags
         BlockCore::Core
         BlockCore::Util
+        leveldb
 )

@@ -22,6 +22,12 @@ void MessageDispatcher::setTxCallback(TxReceivedCallback cb) {
     on_tx_ = std::move(cb);
 }
 
+void MessageDispatcher::setDiscoveryCallbacks(GetAddressesCallback get_addrs, ConnectPeerCallback connect_peer, AddKnownAddressCallback add_known_addr) {
+    get_addrs_ = std::move(get_addrs);
+    connect_peer_ = std::move(connect_peer);
+    add_known_addr_ = std::move(add_known_addr);
+}
+
 void MessageDispatcher::dispatch(std::shared_ptr<PeerSession> session, WirePacket packet) {
     if (!session) return;
 
@@ -44,6 +50,12 @@ void MessageDispatcher::dispatch(std::shared_ptr<PeerSession> session, WirePacke
         case MessageType::kTx:
             handleTx(session, packet);
             break;
+        case MessageType::kInvTx:
+            handleInvTx(session, packet);
+            break;
+        case MessageType::kGetTx:
+            handleGetTx(session, packet);
+            break;
         case MessageType::kGetBlocks:
             handleGetBlocks(session, packet);
             break;
@@ -52,6 +64,12 @@ void MessageDispatcher::dispatch(std::shared_ptr<PeerSession> session, WirePacke
             break;
         case MessageType::kGetData:
             handleGetData(session, packet);
+            break;
+        case MessageType::kGetAddr:
+            handleGetAddr(session, packet);
+            break;
+        case MessageType::kAddr:
+            handleAddr(session, packet);
             break;
         default:
             LOG_DEBUG("Received unhandled message type: " + std::string(messageTypeName(packet.messageType())));
@@ -164,6 +182,44 @@ void MessageDispatcher::handleTx(std::shared_ptr<PeerSession> session, WirePacke
     }
 }
 
+void MessageDispatcher::handleInvTx(std::shared_ptr<PeerSession> session, WirePacket& packet) {
+    auto payload = packet.payload();
+    if (payload.size() < 2) return; // Need at least count
+
+    std::uint16_t count = 0;
+    for (std::size_t i = 0; i < 2; ++i) {
+        count = static_cast<std::uint16_t>(count | (static_cast<std::uint16_t>(static_cast<std::uint8_t>(payload[i])) << (i * 8)));
+    }
+
+    if (payload.size() < static_cast<std::size_t>(2 + count * 32)) return;
+
+    for (std::size_t i = 0; i < count; ++i) {
+        Hash256 hash;
+        std::memcpy(hash.data(), payload.data() + 2 + (i * 32), 32);
+
+        if (!mempool_.contains(hash)) {
+            // Request the full transaction since we don't have it
+            session->sendPacket(WirePacket::createGetTx(hash));
+        }
+    }
+}
+
+void MessageDispatcher::handleGetTx(std::shared_ptr<PeerSession> session, WirePacket& packet) {
+    auto payload = packet.payload();
+    if (payload.size() < 32) return;
+
+    Hash256 hash;
+    std::memcpy(hash.data(), payload.data(), 32);
+
+    auto tx_opt = mempool_.getTransaction(hash);
+    if (tx_opt) {
+        // We have it, so send the full tx back
+        ByteVec tx_payload;
+        tx_opt->serialize(tx_payload);
+        session->sendPacket(WirePacket(MessageType::kTx, std::move(tx_payload)));
+    }
+}
+
 void MessageDispatcher::handleGetBlocks(std::shared_ptr<PeerSession> session, WirePacket& packet) {
     auto payload = packet.payload();
     if (payload.size() < 10) return; // 8 bytes height, 2 bytes count
@@ -226,6 +282,57 @@ void MessageDispatcher::handleGetData(std::shared_ptr<PeerSession> session, Wire
         ByteVec serialized_block;
         (*block)->serialize(serialized_block);
         session->sendPacket(WirePacket(MessageType::kBlock, std::move(serialized_block)));
+    }
+}
+
+void MessageDispatcher::handleGetAddr(std::shared_ptr<PeerSession> session, WirePacket& /*packet*/) {
+    if (get_addrs_) {
+        auto addrs = get_addrs_();
+        if (!addrs.empty()) {
+            session->sendPacket(WirePacket::createAddr(addrs));
+        }
+    }
+}
+
+void MessageDispatcher::handleAddr(std::shared_ptr<PeerSession> /*session*/, WirePacket& packet) {
+    if (!connect_peer_) return;
+
+    auto payload = packet.payload();
+    if (payload.size() < 2) return;
+
+    std::uint16_t count = 0;
+    for (std::size_t i = 0; i < 2; ++i) {
+        count = static_cast<std::uint16_t>(count | (static_cast<std::uint16_t>(static_cast<std::uint8_t>(payload[i])) << (i * 8)));
+    }
+
+    std::size_t offset = 2;
+    for (std::uint16_t i = 0; i < count; ++i) {
+        if (offset >= payload.size()) break;
+        
+        std::size_t len = static_cast<std::size_t>(static_cast<std::uint8_t>(payload[offset++]));
+        if (offset + len > payload.size()) break;
+
+        std::string addr_str;
+        for (std::size_t j = 0; j < len; ++j) {
+            addr_str.push_back(static_cast<char>(payload[offset++]));
+        }
+
+        // Parse host:port
+        auto colon_pos = addr_str.find_last_of(':');
+        if (colon_pos != std::string::npos && colon_pos + 1 < addr_str.length()) {
+            std::string host = addr_str.substr(0, colon_pos);
+            try {
+                std::uint16_t port = static_cast<std::uint16_t>(std::stoul(addr_str.substr(colon_pos + 1)));
+                if (add_known_addr_) {
+                    add_known_addr_(addr_str);
+                }
+                // Attempt to connect (PeerClient handles duplicate checks implicitly if we try to connect to an existing session, or we can just rely on the connection failing/aborting if already connected)
+                // We'll let AsioNetworkProtocol handle duplicate checks.
+                connect_peer_(host, port);
+            } catch (...) {
+                // Invalid port number, ignore
+            }
+        }
     }
 }
 

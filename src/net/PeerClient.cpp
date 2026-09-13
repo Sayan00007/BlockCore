@@ -14,6 +14,11 @@ PeerClient::PeerClient(asio::io_context& ioc, PeerManager& manager, MessageDispa
 }
 
 void PeerClient::connect(const std::string& host, std::uint16_t port) {
+    if (manager_.isBanned(host)) {
+        LOG_INFO("Skipping connection to banned peer: " + host);
+        return;
+    }
+
     auto port_str = std::to_string(port);
     LOG_INFO("Resolving seed node: " + host + ":" + port_str);
 

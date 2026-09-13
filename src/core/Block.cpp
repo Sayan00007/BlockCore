@@ -14,6 +14,9 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include "blockcore/core/NetworkParams.hpp"
+#include <openssl/sha.h>
+#include <chrono>
 #include <utility>
 #include <vector>
 
@@ -224,10 +227,12 @@ auto Block::clone() const -> Block {
 // ==============================================================================
 
 auto createGenesisBlock() -> Block {
+    const auto& params = NetworkParams::active();
+
     // ---- Coinbase Transaction ----
 
-    // Vanity message in the coinbase script (like Bitcoin's genesis)
-    const std::string genesis_message = "BlockCore Genesis — 2026";
+    // Vanity message in the coinbase script
+    const std::string genesis_message = std::string(params.genesisMessage());
     ByteVec coinbase_script;
     // Push message length, then the message bytes
     coinbase_script.push_back(static_cast<Byte>(genesis_message.size()));
@@ -243,7 +248,7 @@ auto createGenesisBlock() -> Block {
 
     // Genesis output: reward to a null pubkey script (unspendable)
     TxOutput coinbase_output;
-    coinbase_output.value = kInitialBlockReward;
+    coinbase_output.value = params.genesisReward();
     // Empty pubkey script (genesis reward is traditionally unspendable)
     coinbase_output.pubkey_script = {};
 
@@ -260,9 +265,9 @@ auto createGenesisBlock() -> Block {
     BlockHeader header;
     header.version = 1;
     header.prev_hash = kNullHash;  // No previous block
-    header.timestamp = 1724000000; // Fixed epoch: ~2024-08-19 (deterministic)
-    header.difficulty_target = 0x1f00ffff; // Easy difficulty for testnet
-    header.nonce = 0;
+    header.timestamp = params.genesisTimestamp();
+    header.difficulty_target = params.genesisTarget();
+    header.nonce = params.genesisNonce();
 
     // Compute Merkle root from the single coinbase transaction
     std::vector<Transaction> transactions;

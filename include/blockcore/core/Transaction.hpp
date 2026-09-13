@@ -111,6 +111,8 @@ public:
     Transaction(const Transaction&) = delete;
     Transaction& operator=(const Transaction&) = delete;
 
+
+
     // --- Accessors ---
 
     [[nodiscard]] auto version() const noexcept -> std::uint32_t { return version_; }
