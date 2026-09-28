@@ -59,6 +59,8 @@ struct RpcServer::Impl {
     json getmempoolinfo(const json& params);
     json getminingwork(const json& params);
     json submitblock(const json& params);
+    json getmnemonic(const json& params);
+    json importmnemonic(const json& params);
 };
 
 // ==============================================================================
@@ -201,6 +203,10 @@ void RpcServer::Impl::handleRequest(const httplib::Request& req, httplib::Respon
             result = getminingwork(params);
         } else if (method == "submitblock") {
             result = submitblock(params);
+        } else if (method == "getmnemonic") {
+            result = getmnemonic(params);
+        } else if (method == "importmnemonic") {
+            result = importmnemonic(params);
         } else {
             response["error"] = {{"code", RPC_METHOD_NOT_FOUND}, {"message", "Method not found"}};
             res.body = response.dump();
@@ -427,7 +433,14 @@ json RpcServer::Impl::getbalance(const json&) {
     if (!wallet_manager) {
         throw std::runtime_error("Wallet is not loaded");
     }
-    return wallet_manager->getBalance();
+    Amount balance = wallet_manager->getBalance();
+    std::string str = std::to_string(balance);
+    int insertPosition = static_cast<int>(str.length()) - 3;
+    while (insertPosition > 0) {
+        str.insert(static_cast<size_t>(insertPosition), ",");
+        insertPosition -= 3;
+    }
+    return str;
 }
 
 json RpcServer::Impl::sendtoaddress(const json& params) {
@@ -456,14 +469,15 @@ json RpcServer::Impl::sendtoaddress(const json& params) {
     auto tx = std::move(*tx_res.value());
     std::string tx_hash = core::crypto::hashToHex(tx.hash());
 
-    // Broadcast the transaction's inventory to peers
-    if (network) {
-        network->broadcastInvTx({tx.hash()});
-    }
-
     // Add to local mempool (move tx)
+    Hash256 raw_hash = tx.hash();
     if (auto res = mempool.addTransaction(std::move(tx)); !res) {
         throw std::runtime_error("Failed to add transaction to mempool: " + std::string(res.error().message()));
+    }
+
+    // Broadcast the transaction's inventory to peers
+    if (network) {
+        network->broadcastInvTx({raw_hash});
     }
 
     return tx_hash;
@@ -643,4 +657,42 @@ json RpcServer::Impl::submitblock(const json& params) {
     
     return block_hash;
 }
+
+json RpcServer::Impl::getmnemonic(const json&) {
+    if (!wallet_manager || !wallet_manager->getWallet()) {
+        throw std::runtime_error("Wallet is not loaded");
+    }
+    std::string mnemonic = wallet_manager->getWallet()->getMnemonic();
+    if (mnemonic.empty()) {
+        throw std::runtime_error("Wallet has no mnemonic (might be old JBOK wallet)");
+    }
+    json result;
+    result["mnemonic"] = mnemonic;
+    return result;
+}
+
+json RpcServer::Impl::importmnemonic(const json& params) {
+    if (!wallet_manager || !wallet_manager->getWallet()) {
+        throw std::runtime_error("Wallet is not loaded");
+    }
+    if (params.empty()) {
+        throw std::invalid_argument("Expected mnemonic string");
+    }
+    std::string mnemonic = params[0].get<std::string>();
+    auto res = wallet_manager->getWallet()->initializeFromMnemonic(mnemonic);
+    if (!res) {
+        throw std::runtime_error("Failed to import mnemonic: " + std::string(res.error().message()));
+    }
+    
+    // Save imported wallet
+    thread_pool.submit([wallet = wallet_manager->getWallet()]() {
+        auto save_res = wallet->save("wallet.dat");
+        if (!save_res) {
+            LOG_WARN("Failed to save wallet.dat during importmnemonic RPC");
+        }
+    });
+    
+    return true;
+}
+
 } // namespace blockchain::rpc

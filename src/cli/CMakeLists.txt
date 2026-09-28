@@ -60,3 +60,21 @@ target_link_libraries(blockcore_cli
 install(TARGETS blockcore_cli
     RUNTIME DESTINATION bin
 )
+
+# ==============================================================================
+# mine_genesis - Genesis block mining utility
+# ==============================================================================
+
+add_executable(mine_genesis)
+
+target_sources(mine_genesis
+    PRIVATE
+        mine_genesis.cpp
+)
+
+target_link_libraries(mine_genesis
+    PRIVATE
+        BlockCore::Core
+        BlockCore::Util
+        OpenSSL::Crypto
+)

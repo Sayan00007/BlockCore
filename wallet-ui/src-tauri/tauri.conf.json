@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "wallet-ui",
+  "productName": "BlockCore Desktop Wallet",
   "version": "0.1.0",
-  "identifier": "com.tauri.dev",
+  "identifier": "com.blockcore.wallet",
   "build": {
     "frontendDist": "../out",
     "devUrl": "http://localhost:3000",
@@ -33,6 +33,9 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "publisher": "BlockCore Project",
+    "shortDescription": "Official desktop wallet for the BlockCore network.",
+    "category": "Finance",
     "android": {
       "debugApplicationIdSuffix": ".debug"
     }

@@ -10,6 +10,8 @@ target_sources(blockcore_wallet
     PRIVATE
         Wallet.cpp
         WalletManager.cpp
+        BIP39.cpp
+        BIP32.cpp
 )
 
 target_include_directories(blockcore_wallet

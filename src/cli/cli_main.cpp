@@ -9,16 +9,20 @@
 #include "blockcore/core/Transaction.hpp"
 #include "blockcore/core/Address.hpp"
 #include "blockcore/util/Logger.hpp"
-
 #include "blockcore/util/Config.hpp"
+#include "blockcore/core/NetworkParams.hpp"
 #include <filesystem>
 
 using json = nlohmann::json;
 
 json rpc_call(const std::string& method, const json& params = json::array()) {
     auto& config = blockchain::util::Config::instance();
-    std::string host = config.getString("rpchost", "localhost");
-    int port = config.getInt("rpcport", 8332);
+    bool is_testnet = config.getBool("testnet", false);
+    if (is_testnet) {
+        blockchain::core::NetworkParams::setActiveNetwork(blockchain::core::NetworkType::kTestnet);
+    }
+    std::string host = config.getString("rpchost", "127.0.0.1");
+    int port = config.getInt("rpcport", blockchain::core::NetworkParams::active().defaultRpcPort());
     std::string rpcuser = config.getString("rpcuser");
     std::string rpcpassword = config.getString("rpcpassword");
 
@@ -55,8 +59,10 @@ int main(int argc, char** argv) {
 
     std::string datadir = "./data";
     std::string conf_file = "";
+    bool is_testnet = false;
     app.add_option("-d,--datadir", datadir, "Data directory");
     app.add_option("-c,--conf", conf_file, "Path to blockcore.conf");
+    app.add_flag("--testnet", is_testnet, "Run on the test network");
 
     auto info_cmd = app.add_subcommand("info", "Get blockchain info");
     auto getnewaddress_cmd = app.add_subcommand("getnewaddress", "Generate a new wallet address");
@@ -76,6 +82,11 @@ int main(int argc, char** argv) {
     std::filesystem::path conf_path = conf_file.empty() ? std::filesystem::path(datadir) / "blockcore.conf" : std::filesystem::path(conf_file);
     if (std::filesystem::exists(conf_path)) {
         config.load(conf_path);
+    }
+    
+    if (app.count("--testnet")) {
+        config.setOverride("testnet", "1");
+        blockchain::core::NetworkParams::setActiveNetwork(blockchain::core::NetworkType::kTestnet);
     }
 
     try {

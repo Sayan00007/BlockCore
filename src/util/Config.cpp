@@ -72,6 +72,11 @@ bool Config::getBool(const std::string& key, bool default_val) const {
     return default_val;
 }
 
+bool Config::hasKey(const std::string& key) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return overrides_.count(key) > 0 || settings_.count(key) > 0;
+}
+
 void Config::setOverride(const std::string& key, const std::string& value) {
     std::lock_guard<std::mutex> lock(mutex_);
     overrides_[key] = value;

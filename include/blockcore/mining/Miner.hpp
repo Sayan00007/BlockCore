@@ -22,7 +22,7 @@ public:
     [[nodiscard]] auto generateBlock(const core::Address& reward_address) -> std::optional<core::SharedBlock>;
 
     /// The block reward amount (e.g. 50 BXC = 50 * 10^8 units)
-    static constexpr Amount BLOCK_REWARD = 50'000'000'00; 
+    static constexpr Amount BLOCK_REWARD = 1'0000'0000; 
 
     /// Creates a coinbase transaction paying the given address
     [[nodiscard]] static auto createCoinbaseTx(const core::Address& address, uint32_t height) -> std::unique_ptr<core::Transaction>;

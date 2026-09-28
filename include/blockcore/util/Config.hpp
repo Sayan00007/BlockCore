@@ -27,6 +27,9 @@ public:
     // Get a boolean value (1, true, yes)
     bool getBool(const std::string& key, bool default_val = false) const;
 
+    // Check if a key exists
+    bool hasKey(const std::string& key) const;
+
     // Override a specific setting (used for CLI overrides)
     void setOverride(const std::string& key, const std::string& value);
 

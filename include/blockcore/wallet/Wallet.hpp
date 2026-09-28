@@ -3,10 +3,12 @@
 #include "blockcore/core/Types.hpp"
 #include "blockcore/core/Result.hpp"
 #include "blockcore/core/Address.hpp"
+#include "blockcore/wallet/BIP32.hpp"
 
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <optional>
 
 namespace std {
     template <>
@@ -14,7 +16,6 @@ namespace std {
         size_t operator()(const blockchain::core::Address& addr) const {
             const auto& pkh = addr.getHash();
             size_t res = 0;
-            // Simple hash combining first 8 bytes
             for (size_t i = 0; i < 8 && i < pkh.size(); ++i) {
                 res ^= (static_cast<size_t>(pkh[i]) << (i * 8));
             }
@@ -30,16 +31,25 @@ public:
     /// Constructs an empty wallet
     Wallet() = default;
 
+    /// Initializes a new wallet by generating a new BIP39 mnemonic
+    auto initializeNew() -> Result<void>;
+
+    /// Initializes a wallet from an existing mnemonic (restore)
+    auto initializeFromMnemonic(std::string_view mnemonic, std::string_view passphrase = "") -> Result<void>;
+
+    /// Gets the wallet's mnemonic phrase (if not encrypted/locked)
+    [[nodiscard]] auto getMnemonic() const -> std::string { return mnemonic_; }
+
     /// Loads the wallet from the specified file
     auto load(const std::string& filepath) -> Result<void>;
 
     /// Saves the wallet to the specified file
     auto save(const std::string& filepath) const -> Result<void>;
 
-    /// Generates a new key pair, adds it to the wallet, and returns the address
+    /// Generates a new address by incrementing the derivation path (BIP44)
     auto generateNewAddress() -> Result<core::Address>;
 
-    /// Returns a list of all addresses in the wallet
+    /// Returns a list of all derived addresses in the wallet
     [[nodiscard]] auto getAddresses() const -> std::vector<core::Address>;
 
     /// Checks if the wallet contains the specified address
@@ -52,12 +62,15 @@ public:
     [[nodiscard]] auto getPublicKey(const core::Address& address) const -> Result<ByteVec>;
 
 private:
-    struct KeyPair {
-        ByteVec private_key;
-        ByteVec public_key;
-    };
+    auto deriveKey(uint32_t index) const -> Result<HDNode>;
 
-    std::unordered_map<core::Address, KeyPair> keys_;
+    std::string mnemonic_;
+    ByteVec seed_;
+    std::optional<HDNode> master_node_;
+    uint32_t address_index_{0};
+
+    // Cache of derived addresses to their derivation index (m/44'/0'/0'/0/index)
+    std::unordered_map<core::Address, uint32_t> derived_keys_;
 };
 
 } // namespace blockchain::wallet

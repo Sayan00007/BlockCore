@@ -102,7 +102,7 @@ inline constexpr Timestamp kTargetBlockInterval = 600;  // 10 minutes
 inline constexpr BlockHeight kRetargetEpoch = 2016;
 
 /// Initial mining reward (in smallest units)
-inline constexpr Amount kInitialBlockReward = 50'0000'0000;  // 50 coins × 10^8
+inline constexpr Amount kInitialBlockReward = 1'0000'0000;  // 1 coin × 10^8
 
 /// Halving interval (blocks)
 inline constexpr BlockHeight kHalvingInterval = 210'000;

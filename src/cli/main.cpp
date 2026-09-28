@@ -78,9 +78,6 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, signalHandler);
     std::signal(SIGTERM, signalHandler);
     
-    FILE* f = fopen("debug_start.txt", "w");
-    if (f) { fprintf(f, "Started main\n"); fclose(f); }
-
     // --- CLI Parsing ---
     CLI::App app{"BlockCore Node - P2P Blockchain implementation"};
 
@@ -91,8 +88,13 @@ int main(int argc, char** argv) {
     bool debug_log = false;
     bool daemon_mode = false;
     bool daemon_child = false; // Internal flag for Windows
+    bool is_testnet = false;
 
-    app.add_option("-p,--port", port, "P2P listen port");
+    app.add_flag("--testnet", is_testnet, "Run on the test network");
+    app.add_option("-p,--port", port, "P2P listen port (overrides network default)");
+    
+    uint16_t rpc_port = 0;
+    app.add_option("--rpcport", rpc_port, "RPC listen port (overrides network default)");
        
     app.add_option("-d,--datadir", data_dir, "Data directory for blocks and logs");
 
@@ -132,12 +134,26 @@ int main(int argc, char** argv) {
     // Apply CLI overrides to Config
     if (app.count("--datadir")) config.setOverride("datadir", data_dir);
     if (app.count("--port")) config.setOverride("port", std::to_string(port));
+    if (app.count("--rpcport")) config.setOverride("rpcport", std::to_string(rpc_port));
     if (app.count("--daemon")) config.setOverride("daemon", "1");
     if (app.count("--debug")) config.setOverride("debug", "1");
+    if (app.count("--testnet")) config.setOverride("testnet", "1");
     
     // Final resolution of parameters
     data_dir = config.getString("datadir", data_dir);
-    port = static_cast<std::uint16_t>(config.getInt("port", port));
+    is_testnet = config.getBool("testnet", is_testnet);
+    
+    if (is_testnet) {
+        core::NetworkParams::setActiveNetwork(core::NetworkType::kTestnet);
+    }
+    
+    // Update default port if not overridden by CLI or conf
+    if (!app.count("--port") && !config.hasKey("port")) {
+        port = core::NetworkParams::active().defaultPort();
+    } else {
+        port = static_cast<std::uint16_t>(config.getInt("port", port));
+    }
+    
     daemon_mode = config.getBool("daemon", daemon_mode);
     debug_log = config.getBool("debug", debug_log);
 
@@ -200,6 +216,17 @@ int main(int argc, char** argv) {
         }
 
         if (wallet_new_address) {
+            if (wallet->getMnemonic().empty()) {
+                if (auto init_res = wallet->initializeNew(); init_res) {
+                    std::cout << "\n[!] NEW WALLET INITIALIZED\n";
+                    std::cout << "Mnemonic Phrase: " << wallet->getMnemonic() << "\n";
+                    std::cout << "SAVE THIS PHRASE. IT CANNOT BE RECOVERED.\n\n";
+                } else {
+                    LOG_FATAL("Failed to initialize wallet: " + std::string(init_res.error().message()));
+                    return 1;
+                }
+            }
+
             auto new_addr = wallet->generateNewAddress();
             if (new_addr) {
                 std::cout << "New Address: " << new_addr.value().toString() << "\n";
@@ -294,8 +321,8 @@ int main(int argc, char** argv) {
 
         // 5. RPC Server
         rpc::RpcServer rpc_server(chain, mempool, wallet_manager, &network, workers);
-        std::uint16_t rpc_port = 8332; // Configurable later
-        rpc_server.start(rpc_port);
+        std::uint16_t final_rpc_port = static_cast<std::uint16_t>(config.getInt("rpcport", core::NetworkParams::active().defaultRpcPort()));
+        rpc_server.start(final_rpc_port);
 
         // 6. Miner
         std::unique_ptr<core::Miner> miner;

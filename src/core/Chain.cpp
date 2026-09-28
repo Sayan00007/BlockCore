@@ -6,6 +6,7 @@
 #include "blockcore/core/Chain.hpp"
 #include "blockcore/core/Address.hpp"
 #include "blockcore/core/Crypto.hpp"
+#include "blockcore/core/Script.hpp"
 #include "blockcore/storage/IStorageEngine.hpp"
 #include "blockcore/util/Logger.hpp"
 
@@ -239,11 +240,23 @@ auto Chain::validateTransaction(const Transaction& tx) const -> VoidResult {
     if (tx.isCoinbase()) return {};
     
     Amount input_sum = 0;
-    for (const auto& input : tx.inputs()) {
+    for (size_t i = 0; i < tx.inputs().size(); ++i) {
+        const auto& input = tx.inputs()[i];
         auto it = utxo_set_.find(input.prev_output);
         if (it == utxo_set_.end()) {
-            return makeError(ErrorCode::kInvalidTxInput);
+            return makeError(ErrorCode::kInvalidTxInput, "UTXO not found");
         }
+        
+        // Evaluate the script (unlock the UTXO)
+        if (auto res = ScriptInterpreter::evaluate(
+                input.signature_script,
+                it->second.output.pubkey_script,
+                tx,
+                i,
+                it->second.output.value); !res) {
+            return res;
+        }
+
         input_sum += it->second.output.value;
     }
     

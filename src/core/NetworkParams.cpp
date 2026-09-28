@@ -34,11 +34,11 @@ const NetworkParams& NetworkParams::mainnet() noexcept {
         8333,
         8332,
         {"13.52.204.14", "18.222.10.87"}, // Placeholder static seeds for Mainnet
-        1789273052,                       // Epoch when Phase 14 was implemented
-        0x1d00ffff,                       // Genesis target
-        2083236893,                       // Genesis nonce (fake for now, normally requires mining)
-        "BlockCore Genesis - 2026",
-        50ULL * 100'000'000ULL            // 50 coins reward
+        1789402913,                       // Epoch when Phase 25 was implemented
+        0x1e0fffff,                       // Genesis target
+        148692,                           // Genesis nonce
+        "BlockCore Mainnet Genesis - Sept 2026",
+        1ULL * 100'000'000ULL            // 1 coin reward
     };
     return params;
 }
@@ -55,7 +55,7 @@ const NetworkParams& NetworkParams::testnet() noexcept {
         0x1d00ffff,
         0, // Nonce
         "BlockCore Testnet Genesis",
-        50ULL * 100'000'000ULL
+        1ULL * 100'000'000ULL
     };
     return params;
 }
@@ -72,7 +72,7 @@ const NetworkParams& NetworkParams::regtest() noexcept {
         0x207fffff, // Lowest difficulty
         0, // Nonce
         "BlockCore Regtest",
-        50ULL * 100'000'000ULL
+        1ULL * 100'000'000ULL
     };
     return params;
 }

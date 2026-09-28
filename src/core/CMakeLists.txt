@@ -11,6 +11,7 @@ target_sources(blockcore_core
         Transaction.cpp
         Chain.cpp
         Crypto.cpp
+        Script.cpp
         MerkleTree.cpp
         Mempool.cpp
         Miner.cpp

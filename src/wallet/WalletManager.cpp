@@ -1,6 +1,7 @@
 #include "blockcore/wallet/WalletManager.hpp"
 #include "blockcore/core/Crypto.hpp"
 #include "blockcore/core/Transaction.hpp"
+#include "blockcore/core/Script.hpp"
 #include "blockcore/util/Logger.hpp"
 
 #include <algorithm>
@@ -133,9 +134,11 @@ auto WalletManager::createTransaction(const core::Address& to_address,
             return makeError(ErrorCode::kSigningFailed, "Could not find owner key for UTXO");
         }
 
-        // Just hash the outpoint as a placeholder for the full transaction hash
-        Hash256 dummy_hash{};
-        auto sig_res = wallet_->sign(owner_addr, dummy_hash);
+        // Compute correct signature hash using ScriptInterpreter
+        core::Transaction temp_tx(inputs, outputs);
+        Hash256 sighash = core::ScriptInterpreter::computeSignatureHash(temp_tx, i, utxo.pubkey_script, utxo.value);
+        
+        auto sig_res = wallet_->sign(owner_addr, sighash);
         if (!sig_res) {
             return makeError(sig_res.error().code(), "Failed to sign transaction input");
         }
@@ -145,9 +148,13 @@ auto WalletManager::createTransaction(const core::Address& to_address,
             return makeError(pub_key_res.error().code(), "Failed to retrieve public key");
         }
 
-        // ScriptSig: [Signature] [PublicKey] (simplified)
+        // ScriptSig: [Push length] [Signature] [Push length] [PublicKey]
         auto& script = inputs[i].signature_script;
+        
+        script.push_back(static_cast<std::byte>(sig_res.value().size()));
         script.insert(script.end(), sig_res.value().begin(), sig_res.value().end());
+        
+        script.push_back(static_cast<std::byte>(pub_key_res.value().size()));
         script.insert(script.end(), pub_key_res.value().begin(), pub_key_res.value().end());
     }
 

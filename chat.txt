@@ -417,3 +417,34 @@ Bits\) into the Python miner.
 - Designed Dashboard, Send, Receive, and Coin Control screens.
 - Configured Tauri backend to spawn the C++ node daemon locally.
 
+================================================================================
+[2026-09-14 23:48 IST] Phase 23 Completed: HD Wallet Implementation
+================================================================================
+- Implemented Hierarchical Deterministic (HD) Wallet structure (BIP32/BIP39/BIP44).
+- Added mnemonic phrase generation and seed extraction.
+- Enabled derivation of public/private keypairs from a master seed.
+
+================================================================================
+[2026-09-14 23:48 IST] Phase 24 Completed: Testnet Launch & Faucet Deployment
+================================================================================
+- Initialized BlockCore Testnet parameters (NetworkParams).
+- Implemented node CLI flags for --testnet operation.
+- Created a Next.js-based Web Faucet for distributing Testnet coins.
+- Configured a basic Node.js DNS Seeder for peer discovery.
+
+================================================================================
+[2026-09-14 23:48 IST] Phase 25 Completed: Mainnet Genesis Ceremony
+================================================================================
+- Developed a standalone C++ Genesis Miner utility (src/cli/mine_genesis.cpp).
+- Successfully calculated the PoW nonce for the Mainnet Genesis Block with message "BlockCore Mainnet Genesis - Sept 2026".
+- Hardcoded the final valid genesis parameters (timestamp, target, nonce) into NetworkParams::mainnet().
+- Verified the Mainnet node boots securely from the immutable genesis block.
+
+================================================================================
+[2026-09-14 23:48 IST] Phase 26 Completed: Final Polish & Pre-Release
+================================================================================
+- Implemented a Bitcoin-style Scripting Engine VM with standard OP_CODES (OP_DUP, OP_HASH160, OP_EQUALVERIFY, OP_CHECKSIG).
+- Integrated ScriptInterpreter into Chain::validateTransaction for secure UTXO unlocking.
+- Finalized Tauri Desktop Wallet configuration (app metadata, icons, bundle settings).
+- Deployed .github/workflows/release.yml for automated cross-platform binary releases (macOS, Windows, Ubuntu).
+
