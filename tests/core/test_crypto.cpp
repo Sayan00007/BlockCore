@@ -141,11 +141,13 @@ TEST_F(EcdsaTest, GenerateKeyPairProducesValidSizes) {
     ASSERT_TRUE(result.has_value()) << "Key generation failed";
 
     auto& [priv, pub] = *result;
-    EXPECT_EQ(priv.size(), 32u) << "Private key should be 32 bytes";
-    EXPECT_EQ(pub.size(), 33u) << "Public key should be 33 bytes (compressed)";
+    EXPECT_EQ(priv.size(), 33u) << "Private key should be 33 bytes";
+    EXPECT_EQ(pub.size(), 34u) << "Public key should be 34 bytes (compressed)";
 
-    // Compressed key prefix should be 0x02 or 0x03
-    auto prefix = static_cast<std::uint8_t>(pub[0]);
+    // Compressed key prefix should be 0x02 or 0x03 (with scheme byte first)
+    auto scheme = static_cast<std::uint8_t>(pub[0]);
+    EXPECT_EQ(scheme, 0); // SECP256K1
+    auto prefix = static_cast<std::uint8_t>(pub[1]);
     EXPECT_TRUE(prefix == 0x02 || prefix == 0x03) << "Invalid compressed key prefix";
 }
 

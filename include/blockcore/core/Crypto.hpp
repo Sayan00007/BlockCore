@@ -55,13 +55,19 @@ private:
 };
 
 // ==============================================================================
-// ECDSA Digital Signatures (secp256k1)
+// Digital Signatures
 // ==============================================================================
 
-/// Verify an ECDSA signature against a message hash and public key
+enum class SignatureScheme : uint8_t {
+    SECP256K1 = 0x00,
+    DILITHIUM2 = 0x01
+};
+
+/// Verify a signature against a message hash and public key
+/// Supports secp256k1 and Dilithium2 (auto-detected via prefix)
 /// @param message_hash  SHA-256 hash of the message (32 bytes)
-/// @param signature     DER-encoded signature
-/// @param public_key    Compressed or uncompressed public key
+/// @param signature     Signature bytes (prefixed with scheme byte)
+/// @param public_key    Public key bytes (prefixed with scheme byte)
 /// @return true if the signature is valid
 [[nodiscard]] auto verifySignature(const Hash256& message_hash,
                                    ByteSpan signature,
@@ -69,18 +75,19 @@ private:
 
 /// Sign a message hash with a private key
 /// @param message_hash  SHA-256 hash of the message (32 bytes)
-/// @param private_key   32-byte private key
-/// @return DER-encoded signature, or error
+/// @param private_key   Private key bytes (prefixed with scheme byte)
+/// @return Signature bytes (prefixed with scheme byte), or error
 [[nodiscard]] auto sign(const Hash256& message_hash,
                         ByteSpan private_key) -> Result<ByteVec>;
 
-/// Generate a new ECDSA key pair
-/// @return pair of (private_key [32 bytes], public_key [33 bytes compressed])
-[[nodiscard]] auto generateKeyPair() -> Result<std::pair<ByteVec, ByteVec>>;
+/// Generate a new key pair for the specified scheme
+/// @param scheme        Signature scheme (SECP256K1 or DILITHIUM2)
+/// @return pair of (private_key, public_key) with scheme prefix bytes
+[[nodiscard]] auto generateKeyPair(SignatureScheme scheme = SignatureScheme::SECP256K1) -> Result<std::pair<ByteVec, ByteVec>>;
 
 /// Derive the public key from a private key
-/// @param private_key   32-byte private key
-/// @return Compressed public key (33 bytes)
+/// @param private_key   Private key bytes (prefixed with scheme byte)
+/// @return Public key bytes (prefixed with scheme byte)
 [[nodiscard]] auto derivePublicKey(ByteSpan private_key) -> Result<ByteVec>;
 
 // ==============================================================================
@@ -99,5 +106,34 @@ private:
 
 /// Expand compact difficulty target to a full 256-bit target value
 [[nodiscard]] auto expandTarget(DifficultyTarget compact) -> Hash256;
+
+// ==============================================================================
+// Confidential Transactions & Ring Signatures (Privacy Primitives)
+// ==============================================================================
+
+/// Create a Pedersen Commitment (C = r*G + v*H)
+/// @param value The amount to hide
+/// @param blinding_factor 32-byte scalar (r)
+/// @return 33-byte compressed EC point
+[[nodiscard]] auto createPedersenCommitment(std::uint64_t value, ByteSpan blinding_factor) -> Result<PedersenCommitment>;
+
+/// Create a simulated Bulletproof range proof (stub for architecture)
+[[nodiscard]] auto generateRangeProof(std::uint64_t value, ByteSpan blinding_factor) -> Result<Bulletproof>;
+
+/// Verify a simulated range proof
+[[nodiscard]] auto verifyRangeProof(const PedersenCommitment& commitment, const Bulletproof& proof) -> bool;
+
+/// Generate a Key Image (I = x * H(P)) to prevent double-spending
+[[nodiscard]] auto generateKeyImage(ByteSpan private_key) -> Result<KeyImage>;
+
+/// Generate a Ring Signature (simulated LSAG for architecture)
+/// @param message_hash The hash of the transaction
+/// @param private_key The spender's private key
+/// @param ring_pubkeys A list of all public keys in the ring (including decoys)
+/// @param real_index The index of the true public key in the ring
+[[nodiscard]] auto generateRingSignature(const Hash256& message_hash, ByteSpan private_key, std::span<const ByteVec> ring_pubkeys, size_t real_index) -> Result<RingSignature>;
+
+/// Verify a Ring Signature
+[[nodiscard]] auto verifyRingSignature(const Hash256& message_hash, const KeyImage& key_image, std::span<const ByteVec> ring_pubkeys, const RingSignature& signature) -> bool;
 
 }  // namespace blockchain::core::crypto

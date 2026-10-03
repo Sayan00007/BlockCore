@@ -82,7 +82,8 @@ TEST_F(LevelDbStorageTest, ApplyAndLoadUtxoDiff) {
     ASSERT_TRUE(storage->open(test_path));
 
     TxOutPoint outpoint{Hash256{}, 1};
-    TxOutput output{1000, ByteVec{}};
+    TxOutput output;
+    output.value = 1000;
     UtxoEntry entry{output, 0, true};
 
     std::vector<std::pair<TxOutPoint, UtxoEntry>> added = {{outpoint, entry}};

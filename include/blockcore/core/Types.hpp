@@ -58,6 +58,22 @@ using DifficultyTarget = std::uint32_t;
 /// Nonce for Proof-of-Work
 using Nonce = std::uint64_t;
 
+// ==============================================================================
+// Privacy & Cryptography Types (Confidential Transactions & Ring Signatures)
+// ==============================================================================
+
+/// Pedersen Commitment (33 bytes: 1 byte sign + 32 bytes X-coordinate)
+using PedersenCommitment = std::array<Byte, 33>;
+
+/// Key Image (32 bytes) — used to prevent double spending in Ring Signatures
+using KeyImage = std::array<Byte, 32>;
+
+/// Range Proof (Bulletproofs) — variable length, typically ~675 bytes
+using Bulletproof = ByteVec;
+
+/// Ring Signature — variable length, containing multiple signature components
+using RingSignature = ByteVec;
+
 /// Unix timestamp in seconds
 using Timestamp = std::uint64_t;
 
@@ -108,7 +124,7 @@ inline constexpr Amount kInitialBlockReward = 1'0000'0000;  // 1 coin × 10^8
 inline constexpr BlockHeight kHalvingInterval = 210'000;
 
 /// Maximum block size in bytes (1 MB)
-inline constexpr std::size_t kMaxBlockSize = 1 * 1024 * 1024;
+inline constexpr std::size_t kMaxBlockSize = 8 * 1024 * 1024;
 
 /// Coinbase maturity (blocks before coinbase output is spendable)
 inline constexpr BlockHeight kCoinbaseMaturity = 100;

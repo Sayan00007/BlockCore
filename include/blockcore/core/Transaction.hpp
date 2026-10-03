@@ -36,8 +36,14 @@ struct TxOutPointHash {
 // ==============================================================================
 
 struct TxInput {
+    // Transparent field
     TxOutPoint prev_output{};          ///< The UTXO being spent
-    ByteVec    signature_script{};     ///< Unlocking script (digital signature + pubkey)
+
+    // Privacy fields (RingCT / v3)
+    std::vector<TxOutPoint> ring_outputs{}; ///< Decoys + real output
+    std::optional<KeyImage> key_image;      ///< Prevents double-spending in RingCT
+
+    ByteVec    signature_script{};     ///< Unlocking script (or Ring Signature)
     std::uint32_t sequence{0xFFFFFFFF}; ///< Sequence number (nLockTime support)
     std::optional<ByteVec> redeemer;    ///< WASM smart contract input arguments
 
@@ -57,7 +63,13 @@ struct TxInput {
 // ==============================================================================
 
 struct TxOutput {
+    // Transparent field
     Amount  value{0};              ///< Value in smallest units (no floating point)
+
+    // Privacy fields (CT/RingCT / v3)
+    std::optional<PedersenCommitment> commitment;
+    std::optional<Bulletproof> range_proof;
+
     ByteVec pubkey_script{};       ///< Locking script (hash of recipient's public key)
     std::optional<ByteVec> datum;  ///< WASM smart contract state
 

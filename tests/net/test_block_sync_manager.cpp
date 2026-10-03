@@ -62,7 +62,7 @@ TEST(BlockSyncManager, StartsSync) {
     EXPECT_TRUE(sync_manager.isSyncing());
 
     std::cout << "7. Check packets" << std::endl;
-    // It should have sent a kGetBlocks message
+    // It should have sent a kGetHeaders message
     EXPECT_EQ(peer->sent_packets.size(), 1);
     
     if (peer->sent_packets.size() > 0) {
@@ -73,7 +73,7 @@ TEST(BlockSyncManager, StartsSync) {
         EXPECT_TRUE(deserialized.has_value());
         if (deserialized.has_value()) {
             auto packet = std::move(deserialized.value().first);
-            EXPECT_EQ(packet.messageType(), MessageType::kGetBlocks);
+            EXPECT_EQ(packet.messageType(), MessageType::kGetHeaders);
         }
     }
 }

@@ -36,4 +36,5 @@ target_link_libraries(blockcore_core
         OpenSSL::Crypto
         nlohmann_json::nlohmann_json
         BlockCore::Vm
+        oqs
 )

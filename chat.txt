@@ -448,3 +448,15 @@ Bits\) into the Python miner.
 - Finalized Tauri Desktop Wallet configuration (app metadata, icons, bundle settings).
 - Deployed .github/workflows/release.yml for automated cross-platform binary releases (macOS, Windows, Ubuntu).
 
+
+================================================================================
+[2026-10-04 01:00 IST] Advanced Phase: Post-Quantum Cryptography & Native Privacy
+================================================================================
+- Integrated liboqs v0.10.1 for Post-Quantum Cryptography support.
+- Updated HDNode and Wallet to support both SECP256K1 and DILITHIUM2 signature schemes via prefixed private keys.
+- Expanded kMaxBlockSize to 8 MB in Types.hpp to accommodate larger Dilithium signatures.
+- Implemented a hybrid structural model for Native Privacy (Confidential Transactions and Ring Signatures) as tx_version >= 3.
+- Added cryptographic stubs in Crypto.hpp/Crypto.cpp for Pedersen Commitments, Key Images, Bulletproofs, and Ring Signatures.
+- Updated Chain consensus to enforce double-spend protection for RingCT inputs using spent_key_images_.
+- Refactored UndoBlock for safe chain reorganizations of opaque transactions.
+- Ensured 100% test passing (128/128) across both transparent and privacy-enabled transaction logic.

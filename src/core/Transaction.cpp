@@ -43,9 +43,25 @@ auto TxOutPointHash::operator()(const TxOutPoint& point) const noexcept -> std::
 // ==============================================================================
 
 void TxInput::serialize(ByteVec& buffer, std::uint32_t tx_version) const {
-    // prev_output: tx_hash (32 bytes) + output_index (4 bytes LE)
-    writeArray(buffer, prev_output.tx_hash);
-    writeLE<std::uint32_t>(buffer, prev_output.output_index);
+    if (tx_version >= 3) {
+        // v3+: RingCT inputs
+        writeCompactSize(buffer, ring_outputs.size());
+        for (const auto& ring_out : ring_outputs) {
+            writeArray(buffer, ring_out.tx_hash);
+            writeLE<std::uint32_t>(buffer, ring_out.output_index);
+        }
+        
+        if (key_image) {
+            buffer.push_back(std::byte{1});
+            writeArray(buffer, *key_image);
+        } else {
+            buffer.push_back(std::byte{0});
+        }
+    } else {
+        // v1/v2: Transparent prev_output
+        writeArray(buffer, prev_output.tx_hash);
+        writeLE<std::uint32_t>(buffer, prev_output.output_index);
+    }
 
     // signature_script: CompactSize length + raw bytes
     writeCompactSize(buffer, signature_script.size());
@@ -69,15 +85,43 @@ auto TxInput::deserialize(ByteSpan data, std::uint32_t tx_version) -> Result<std
     std::size_t offset = 0;
     TxInput input;
 
-    // prev_output: tx_hash (32 bytes)
-    auto tx_hash = readArray<kHashSize>(data, offset);
-    if (!tx_hash) return std::unexpected(tx_hash.error());
-    input.prev_output.tx_hash = *tx_hash;
+    if (tx_version >= 3) {
+        // v3+: RingCT inputs
+        auto num_ring = readCompactSize(data, offset);
+        if (!num_ring) return std::unexpected(num_ring.error());
+        
+        for (std::size_t i = 0; i < *num_ring; ++i) {
+            TxOutPoint ring_out;
+            auto tx_hash = readArray<kHashSize>(data, offset);
+            if (!tx_hash) return std::unexpected(tx_hash.error());
+            ring_out.tx_hash = *tx_hash;
+            
+            auto out_idx = readLE<std::uint32_t>(data, offset);
+            if (!out_idx) return std::unexpected(out_idx.error());
+            ring_out.output_index = *out_idx;
+            
+            input.ring_outputs.push_back(ring_out);
+        }
+        
+        auto has_ki = readBytes(data, 1, offset);
+        if (!has_ki) return std::unexpected(has_ki.error());
+        
+        if (has_ki.value()[0] != std::byte{0}) {
+            auto ki = readArray<32>(data, offset);
+            if (!ki) return std::unexpected(ki.error());
+            input.key_image = *ki;
+        }
+    } else {
+        // prev_output: tx_hash (32 bytes)
+        auto tx_hash = readArray<kHashSize>(data, offset);
+        if (!tx_hash) return std::unexpected(tx_hash.error());
+        input.prev_output.tx_hash = *tx_hash;
 
-    // prev_output: output_index (4 bytes LE)
-    auto out_idx = readLE<std::uint32_t>(data, offset);
-    if (!out_idx) return std::unexpected(out_idx.error());
-    input.prev_output.output_index = *out_idx;
+        // prev_output: output_index (4 bytes LE)
+        auto out_idx = readLE<std::uint32_t>(data, offset);
+        if (!out_idx) return std::unexpected(out_idx.error());
+        input.prev_output.output_index = *out_idx;
+    }
 
     // signature_script: CompactSize length + raw bytes
     auto script_len = readCompactSize(data, offset);
@@ -107,11 +151,19 @@ auto TxInput::deserialize(ByteSpan data, std::uint32_t tx_version) -> Result<std
 }
 
 auto TxInput::estimatedSize(std::uint32_t tx_version) const noexcept -> std::size_t {
-    std::size_t sz = kHashSize                            // tx_hash
-                   + sizeof(std::uint32_t)                // output_index
-                   + compactSizeLength(signature_script.size())
-                   + signature_script.size()
-                   + sizeof(std::uint32_t);               // sequence
+    std::size_t sz = 0;
+    if (tx_version >= 3) {
+        sz += compactSizeLength(ring_outputs.size());
+        sz += ring_outputs.size() * (kHashSize + sizeof(std::uint32_t));
+        sz += 1; // has_key_image byte
+        if (key_image) sz += 32;
+    } else {
+        sz += kHashSize + sizeof(std::uint32_t); // prev_output
+    }
+    
+    sz += compactSizeLength(signature_script.size())
+        + signature_script.size()
+        + sizeof(std::uint32_t);               // sequence
                    
     if (tx_version >= 2) {
         if (redeemer) {
@@ -128,8 +180,25 @@ auto TxInput::estimatedSize(std::uint32_t tx_version) const noexcept -> std::siz
 // ==============================================================================
 
 void TxOutput::serialize(ByteVec& buffer, std::uint32_t tx_version) const {
-    // value (8 bytes LE)
-    writeLE<std::int64_t>(buffer, value);
+    if (tx_version >= 3) {
+        // v3+: Confidential amount (Pedersen Commitment) + range proof
+        if (commitment) {
+            buffer.push_back(std::byte{1});
+            writeArray(buffer, *commitment);
+        } else {
+            buffer.push_back(std::byte{0});
+        }
+        
+        if (range_proof) {
+            writeCompactSize(buffer, range_proof->size());
+            writeBytes(buffer, ByteSpan{range_proof->data(), range_proof->size()});
+        } else {
+            writeCompactSize(buffer, 0);
+        }
+    } else {
+        // value (8 bytes LE)
+        writeLE<std::int64_t>(buffer, value);
+    }
 
     // pubkey_script: CompactSize length + raw bytes
     writeCompactSize(buffer, pubkey_script.size());
@@ -150,10 +219,30 @@ auto TxOutput::deserialize(ByteSpan data, std::uint32_t tx_version) -> Result<st
     std::size_t offset = 0;
     TxOutput output;
 
-    // value (8 bytes LE)
-    auto val = readLE<std::int64_t>(data, offset);
-    if (!val) return std::unexpected(val.error());
-    output.value = *val;
+    if (tx_version >= 3) {
+        // v3+: Confidential amount (Pedersen Commitment) + range proof
+        auto has_comm = readBytes(data, 1, offset);
+        if (!has_comm) return std::unexpected(has_comm.error());
+        
+        if (has_comm.value()[0] != std::byte{0}) {
+            auto comm = readArray<33>(data, offset);
+            if (!comm) return std::unexpected(comm.error());
+            output.commitment = *comm;
+        }
+        
+        auto proof_len = readCompactSize(data, offset);
+        if (!proof_len) return std::unexpected(proof_len.error());
+        if (*proof_len > 0) {
+            auto proof = readBytes(data, static_cast<std::size_t>(*proof_len), offset);
+            if (!proof) return std::unexpected(proof.error());
+            output.range_proof = std::move(*proof);
+        }
+    } else {
+        // value (8 bytes LE)
+        auto val = readLE<std::int64_t>(data, offset);
+        if (!val) return std::unexpected(val.error());
+        output.value = *val;
+    }
 
     // pubkey_script: CompactSize length + raw bytes
     auto script_len = readCompactSize(data, offset);
@@ -178,9 +267,22 @@ auto TxOutput::deserialize(ByteSpan data, std::uint32_t tx_version) -> Result<st
 }
 
 auto TxOutput::estimatedSize(std::uint32_t tx_version) const noexcept -> std::size_t {
-    std::size_t sz = sizeof(Amount)                                  // value
-                   + compactSizeLength(pubkey_script.size())         // script length prefix
-                   + pubkey_script.size();                           // script data
+    std::size_t sz = 0;
+    if (tx_version >= 3) {
+        sz += 1; // has_commitment byte
+        if (commitment) sz += 33;
+        
+        if (range_proof) {
+            sz += compactSizeLength(range_proof->size()) + range_proof->size();
+        } else {
+            sz += compactSizeLength(0);
+        }
+    } else {
+        sz += sizeof(Amount); // value
+    }
+    
+    sz += compactSizeLength(pubkey_script.size())
+        + pubkey_script.size();
                    
     if (tx_version >= 2) {
         if (datum) {

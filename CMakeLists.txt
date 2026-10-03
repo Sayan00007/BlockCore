@@ -134,3 +134,9 @@ message(STATUS "║  LTO:            ${BLOCKCORE_ENABLE_LTO}")
 message(STATUS "║  Coverage:       ${BLOCKCORE_ENABLE_COVERAGE}")
 message(STATUS "╚══════════════════════════════════════════════════════════╝")
 message(STATUS "")
+
+add_executable(debug_block debug.cpp)
+target_link_libraries(debug_block PRIVATE blockcore_core blockcore_wallet)
+
+add_executable(debug_wallet debug_wallet.cpp)
+target_link_libraries(debug_wallet PRIVATE blockcore_wallet)

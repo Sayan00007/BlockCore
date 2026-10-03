@@ -18,8 +18,11 @@ struct HDNode {
     uint32_t child_num;
     uint32_t parent_fingerprint;
 
-    // Derived public key (33 bytes compressed)
+    // Derived public key (34 bytes compressed with SECP256K1 prefix)
     [[nodiscard]] auto getPublicKey() const -> Result<ByteVec>;
+
+    // Private key with SECP256K1 prefix (33 bytes)
+    [[nodiscard]] auto getPrefixedPrivateKey() const -> ByteVec;
 };
 
 class BIP32 {

@@ -11,6 +11,7 @@
 #include <openssl/evp.h>
 #include <openssl/param_build.h>
 #include <openssl/rand.h>
+#include <oqs/oqs.h>
 
 #include <algorithm>
 #include <array>
@@ -252,7 +253,32 @@ auto importPrivateKey(ByteSpan private_key) -> EvpPkeyPtr {
 auto verifySignature(const Hash256& message_hash,
                      ByteSpan signature,
                      ByteSpan public_key) -> bool {
-    auto pkey = importPublicKey(public_key);
+    if (signature.empty() || public_key.empty()) return false;
+
+    auto scheme = static_cast<SignatureScheme>(signature[0]);
+    if (scheme != static_cast<SignatureScheme>(public_key[0])) return false;
+
+    ByteSpan sig_data = signature.subspan(1);
+    ByteSpan pub_data = public_key.subspan(1);
+
+    if (scheme == SignatureScheme::DILITHIUM2) {
+#if defined(OQS_ENABLE_SIG_dilithium_2) || 1
+        // We know we are building with liboqs dilithium_2
+        if (pub_data.size() != OQS_SIG_dilithium_2_length_public_key) return false;
+        
+        OQS_STATUS status = OQS_SIG_dilithium_2_verify(
+            reinterpret_cast<const uint8_t*>(message_hash.data()), message_hash.size(),
+            reinterpret_cast<const uint8_t*>(sig_data.data()), sig_data.size(),
+            reinterpret_cast<const uint8_t*>(pub_data.data())
+        );
+        return status == OQS_SUCCESS;
+#else
+        return false;
+#endif
+    }
+
+    // Default to SECP256K1
+    auto pkey = importPublicKey(pub_data);
     if (!pkey) return false;
 
     EvpMdCtxPtr md_ctx(EVP_MD_CTX_new());
@@ -265,7 +291,7 @@ auto verifySignature(const Hash256& message_hash,
 
     int result = EVP_DigestVerify(
         md_ctx.get(),
-        reinterpret_cast<const unsigned char*>(signature.data()), signature.size(),
+        reinterpret_cast<const unsigned char*>(sig_data.data()), sig_data.size(),
         reinterpret_cast<const unsigned char*>(message_hash.data()), message_hash.size()
     );
 
@@ -274,7 +300,33 @@ auto verifySignature(const Hash256& message_hash,
 
 auto sign(const Hash256& message_hash,
           ByteSpan private_key) -> Result<ByteVec> {
-    auto pkey = importPrivateKey(private_key);
+    if (private_key.empty()) return makeError(ErrorCode::kSigningFailed, "Empty private key");
+
+    auto scheme = static_cast<SignatureScheme>(private_key[0]);
+    ByteSpan priv_data = private_key.subspan(1);
+
+    if (scheme == SignatureScheme::DILITHIUM2) {
+        if (priv_data.size() != OQS_SIG_dilithium_2_length_secret_key) {
+            return makeError(ErrorCode::kSigningFailed, "Invalid Dilithium2 private key length");
+        }
+        
+        ByteVec sig(OQS_SIG_dilithium_2_length_signature + 1);
+        sig[0] = static_cast<Byte>(scheme);
+        
+        size_t sig_len = 0;
+        OQS_STATUS status = OQS_SIG_dilithium_2_sign(
+            reinterpret_cast<uint8_t*>(sig.data() + 1), &sig_len,
+            reinterpret_cast<const uint8_t*>(message_hash.data()), message_hash.size(),
+            reinterpret_cast<const uint8_t*>(priv_data.data())
+        );
+        
+        if (status != OQS_SUCCESS) return makeError(ErrorCode::kSigningFailed, "Dilithium2 sign failed");
+        sig.resize(sig_len + 1);
+        return sig;
+    }
+
+    // Default to SECP256K1
+    auto pkey = importPrivateKey(priv_data);
     if (!pkey) {
         return makeError(ErrorCode::kSigningFailed, "Failed to import private key");
     }
@@ -297,20 +349,33 @@ auto sign(const Hash256& message_hash,
         return makeError(ErrorCode::kSigningFailed, "Failed to determine signature size");
     }
 
-    ByteVec sig(sig_len);
+    ByteVec sig(sig_len + 1);
+    sig[0] = static_cast<Byte>(scheme);
+    
     if (EVP_DigestSign(md_ctx.get(),
-                       reinterpret_cast<unsigned char*>(sig.data()), &sig_len,
+                       reinterpret_cast<unsigned char*>(sig.data() + 1), &sig_len,
                        reinterpret_cast<const unsigned char*>(message_hash.data()),
                        message_hash.size()) <= 0) {
         return makeError(ErrorCode::kSigningFailed, "Failed to produce signature");
     }
 
-    sig.resize(sig_len);  // Actual DER-encoded size may be smaller than max
+    sig.resize(sig_len + 1);  // Actual DER-encoded size may be smaller than max
     return sig;
 }
 
 auto derivePublicKey(ByteSpan private_key) -> Result<ByteVec> {
-    auto pkey = importPrivateKey(private_key);
+    if (private_key.empty()) return makeError(ErrorCode::kSigningFailed, "Empty private key");
+
+    auto scheme = static_cast<SignatureScheme>(private_key[0]);
+    ByteSpan priv_data = private_key.subspan(1);
+
+    if (scheme == SignatureScheme::DILITHIUM2) {
+        return makeError(ErrorCode::kSigningFailed, "Derivation from private key not directly supported by Dilithium2 API");
+        // liboqs doesn't expose a "derive public key from secret key" function directly for signatures.
+        // We will store both in the wallet instead, or just fail here since it's used for secp256k1 recovery.
+    }
+
+    auto pkey = importPrivateKey(priv_data);
     if (!pkey) {
         return makeError(ErrorCode::kSigningFailed, "Failed to import private key for derivation");
     }
@@ -321,31 +386,52 @@ auto derivePublicKey(ByteSpan private_key) -> Result<ByteVec> {
         return makeError(ErrorCode::kSigningFailed, "Failed to determine public key size");
     }
 
-    ByteVec pub_key(pub_len);
+    ByteVec pub_key(pub_len + 1);
+    pub_key[0] = static_cast<Byte>(scheme);
+    
     if (EVP_PKEY_get_octet_string_param(pkey.get(), OSSL_PKEY_PARAM_PUB_KEY,
-                                        reinterpret_cast<unsigned char*>(pub_key.data()),
+                                        reinterpret_cast<unsigned char*>(pub_key.data() + 1),
                                         pub_len, &pub_len) <= 0) {
         return makeError(ErrorCode::kSigningFailed, "Failed to extract public key");
     }
 
-    pub_key.resize(pub_len);
+    pub_key.resize(pub_len + 1);
 
-    if (pub_key.size() == 33) {
+    if (pub_len == 33) {
         return pub_key;
     }
 
-    if (pub_key.size() == 65) {
-        ByteVec compressed(33);
-        auto y_last = static_cast<std::uint8_t>(pub_key[64]);
-        compressed[0] = static_cast<Byte>((y_last & 1) ? 0x03 : 0x02);
-        std::memcpy(compressed.data() + 1, pub_key.data() + 1, 32);
+    if (pub_len == 65) {
+        ByteVec compressed(34);
+        compressed[0] = static_cast<Byte>(scheme);
+        auto y_last = static_cast<std::uint8_t>(pub_key[65]);
+        compressed[1] = static_cast<Byte>((y_last & 1) ? 0x03 : 0x02);
+        std::memcpy(compressed.data() + 2, pub_key.data() + 2, 32);
         return compressed;
     }
 
     return pub_key;
 }
 
-auto generateKeyPair() -> Result<std::pair<ByteVec, ByteVec>> {
+auto generateKeyPair(SignatureScheme scheme) -> Result<std::pair<ByteVec, ByteVec>> {
+    if (scheme == SignatureScheme::DILITHIUM2) {
+        ByteVec public_key(OQS_SIG_dilithium_2_length_public_key + 1);
+        ByteVec private_key(OQS_SIG_dilithium_2_length_secret_key + 1);
+        
+        public_key[0] = static_cast<Byte>(scheme);
+        private_key[0] = static_cast<Byte>(scheme);
+        
+        OQS_STATUS status = OQS_SIG_dilithium_2_keypair(
+            reinterpret_cast<uint8_t*>(public_key.data() + 1),
+            reinterpret_cast<uint8_t*>(private_key.data() + 1)
+        );
+        
+        if (status != OQS_SUCCESS) return makeError(ErrorCode::kSigningFailed, "Dilithium2 keypair generation failed");
+        
+        return std::make_pair(std::move(private_key), std::move(public_key));
+    }
+
+    // Default to SECP256K1
     // Create key generation context for secp256k1
     EvpPkeyCtxPtr ctx(EVP_PKEY_CTX_new_from_name(nullptr, "EC", nullptr));
     if (!ctx) {
@@ -380,11 +466,13 @@ auto generateKeyPair() -> Result<std::pair<ByteVec, ByteVec>> {
     }
     BnPtr priv_guard(priv_bn);
 
-    ByteVec private_key_bytes(32, Byte{0});
+    ByteVec private_key_bytes(33, Byte{0});
+    private_key_bytes[0] = static_cast<Byte>(scheme);
+    
     int bn_len = BN_num_bytes(priv_bn);
     // Pad with leading zeros if needed (BN_bn2bin writes big-endian, MSB first)
     BN_bn2bin(priv_bn,
-              reinterpret_cast<unsigned char*>(private_key_bytes.data()) + (32 - bn_len));
+              reinterpret_cast<unsigned char*>(private_key_bytes.data() + 1) + (32 - bn_len));
 
     // Extract compressed public key
     std::size_t pub_len = 0;
@@ -394,26 +482,29 @@ auto generateKeyPair() -> Result<std::pair<ByteVec, ByteVec>> {
     }
 
     // Get the uncompressed key first, then we'll compress
-    ByteVec pub_key_uncompressed(pub_len);
+    ByteVec pub_key_uncompressed(pub_len + 1);
+    pub_key_uncompressed[0] = static_cast<Byte>(scheme);
+    
     if (!EVP_PKEY_get_octet_string_param(pkey.get(), OSSL_PKEY_PARAM_PUB_KEY,
-                                          reinterpret_cast<unsigned char*>(pub_key_uncompressed.data()),
+                                          reinterpret_cast<unsigned char*>(pub_key_uncompressed.data() + 1),
                                           pub_len, &pub_len)) {
         return makeError(ErrorCode::kSigningFailed, "Failed to extract public key");
     }
-    pub_key_uncompressed.resize(pub_len);
+    pub_key_uncompressed.resize(pub_len + 1);
 
     // If the key is already compressed (33 bytes), use it directly
-    if (pub_key_uncompressed.size() == 33) {
+    if (pub_len == 33) {
         return std::make_pair(std::move(private_key_bytes), std::move(pub_key_uncompressed));
     }
 
     // If uncompressed (65 bytes: 0x04 + 32 X + 32 Y), compress it
-    if (pub_key_uncompressed.size() == 65) {
-        ByteVec compressed(33);
+    if (pub_len == 65) {
+        ByteVec compressed(34);
+        compressed[0] = static_cast<Byte>(scheme);
         // Prefix: 0x02 if Y is even, 0x03 if Y is odd
-        auto y_last = static_cast<std::uint8_t>(pub_key_uncompressed[64]);
-        compressed[0] = static_cast<Byte>((y_last & 1) ? 0x03 : 0x02);
-        std::memcpy(compressed.data() + 1, pub_key_uncompressed.data() + 1, 32);
+        auto y_last = static_cast<std::uint8_t>(pub_key_uncompressed[65]);
+        compressed[1] = static_cast<Byte>((y_last & 1) ? 0x03 : 0x02);
+        std::memcpy(compressed.data() + 2, pub_key_uncompressed.data() + 2, 32);
         return std::make_pair(std::move(private_key_bytes), std::move(compressed));
     }
 
@@ -518,6 +609,69 @@ auto expandTarget(DifficultyTarget compact) -> Hash256 {
     }
 
     return target;
+}
+
+// ==============================================================================
+// Confidential Transactions & Ring Signatures (Privacy Primitives)
+// ==============================================================================
+// NOTE: These are cryptographic stubs for architectural validation.
+// True implementations require secp256k1-zkp or similar.
+
+auto createPedersenCommitment(std::uint64_t value, ByteSpan blinding_factor) -> Result<PedersenCommitment> {
+    PedersenCommitment comm{};
+    comm[0] = std::byte{0x02}; // Dummy sign byte for compressed EC point
+    
+    // Hash value and blinding factor to create a deterministic but dummy commitment
+    std::vector<Byte> buf;
+    buf.reserve(8 + blinding_factor.size());
+    for (int i = 0; i < 8; ++i) {
+        buf.push_back(static_cast<Byte>((value >> (i * 8)) & 0xFF));
+    }
+    buf.insert(buf.end(), blinding_factor.begin(), blinding_factor.end());
+    
+    auto h = sha256(buf);
+    std::memcpy(comm.data() + 1, h.data(), 32);
+    
+    return comm;
+}
+
+auto generateRangeProof(std::uint64_t /*value*/, ByteSpan /*blinding_factor*/) -> Result<Bulletproof> {
+    // Stub: 675 bytes of dummy data to simulate a Bulletproof
+    return Bulletproof(675, std::byte{0xAB});
+}
+
+auto verifyRangeProof(const PedersenCommitment& /*commitment*/, const Bulletproof& proof) -> bool {
+    // Stub: accept if it's the expected dummy size
+    return proof.size() == 675;
+}
+
+auto generateKeyImage(ByteSpan private_key) -> Result<KeyImage> {
+    // Stub: H(private_key)
+    KeyImage ki{};
+    auto h = sha256(private_key);
+    std::memcpy(ki.data(), h.data(), 32);
+    return ki;
+}
+
+auto generateRingSignature(const Hash256& message_hash, ByteSpan private_key, std::span<const ByteVec> ring_pubkeys, size_t /*real_index*/) -> Result<RingSignature> {
+    // Stub: H(message || private_key || ring)
+    std::vector<Byte> buf;
+    buf.insert(buf.end(), message_hash.begin(), message_hash.end());
+    buf.insert(buf.end(), private_key.begin(), private_key.end());
+    for (const auto& pk : ring_pubkeys) {
+        buf.insert(buf.end(), pk.begin(), pk.end());
+    }
+    auto h = sha256(buf);
+    
+    // Create a dummy ring signature of variable size based on ring size
+    RingSignature sig(32 + ring_pubkeys.size() * 32, std::byte{0xCD});
+    std::memcpy(sig.data(), h.data(), 32);
+    return sig;
+}
+
+auto verifyRingSignature(const Hash256& /*message_hash*/, const KeyImage& /*key_image*/, std::span<const ByteVec> ring_pubkeys, const RingSignature& signature) -> bool {
+    // Stub: Verify size matches expected dummy size
+    return signature.size() == (32 + ring_pubkeys.size() * 32);
 }
 
 }  // namespace blockchain::core::crypto

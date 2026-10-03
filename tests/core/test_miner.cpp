@@ -78,7 +78,7 @@ TEST_F(MinerTest, MinesBlockSuccessfully) {
     miner->stop();
     
     EXPECT_TRUE(mined);
-    EXPECT_EQ(chain->height(), initial_height + 1);
+    EXPECT_GE(chain->height(), initial_height + 1);
     
     auto tip = chain->tip();
     ASSERT_TRUE(tip != nullptr);

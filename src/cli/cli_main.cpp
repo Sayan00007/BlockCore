@@ -66,6 +66,8 @@ int main(int argc, char** argv) {
 
     auto info_cmd = app.add_subcommand("info", "Get blockchain info");
     auto getnewaddress_cmd = app.add_subcommand("getnewaddress", "Generate a new wallet address");
+    std::string address_type = "legacy";
+    getnewaddress_cmd->add_option("--type", address_type, "Address type (legacy|pqc)");
     auto balance_cmd = app.add_subcommand("balance", "Get wallet balance");
     auto send_cmd = app.add_subcommand("send", "Send BXC to an address");
 
@@ -96,7 +98,16 @@ int main(int argc, char** argv) {
         } else if (*getnewaddress_cmd) {
             blockchain::wallet::Wallet wallet;
             auto _ = wallet.load("wallet.dat"); // Ignore if it doesn't exist
-            auto addr = wallet.generateNewAddress().value();
+            
+            blockchain::core::AddressType type_enum = blockchain::core::AddressType::LEGACY;
+            if (address_type == "pqc") {
+                type_enum = blockchain::core::AddressType::PQC;
+            } else if (address_type != "legacy") {
+                std::cerr << "Invalid address type: " << address_type << std::endl;
+                return 1;
+            }
+            
+            auto addr = wallet.generateNewAddress(type_enum).value();
             if (!wallet.save("wallet.dat")) {
                 std::cerr << "Failed to save wallet" << std::endl;
                 return 1;

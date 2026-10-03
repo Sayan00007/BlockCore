@@ -28,7 +28,11 @@ TEST_F(WalletTest, EmptyWallet) {
 
 TEST_F(WalletTest, GenerateNewAddress) {
     Wallet wallet;
+    ASSERT_TRUE(wallet.initializeNew().has_value());
     auto res = wallet.generateNewAddress();
+    if (!res) {
+        std::cerr << "generateNewAddress error: " << static_cast<int>(res.error().code()) << " - " << res.error().message() << std::endl;
+    }
     ASSERT_TRUE(res.has_value());
 
     auto addr = res.value();
@@ -43,6 +47,7 @@ TEST_F(WalletTest, GenerateNewAddress) {
 
 TEST_F(WalletTest, SignAndVerify) {
     Wallet wallet;
+    ASSERT_TRUE(wallet.initializeNew().has_value());
     auto addr = wallet.generateNewAddress().value();
     Hash256 dummy_hash{};
     dummy_hash[0] = std::byte{0xAA};
@@ -55,6 +60,7 @@ TEST_F(WalletTest, SignAndVerify) {
 
 TEST_F(WalletTest, SaveAndLoad) {
     Wallet wallet1;
+    ASSERT_TRUE(wallet1.initializeNew().has_value());
     auto addr1 = wallet1.generateNewAddress().value();
     auto addr2 = wallet1.generateNewAddress().value();
 

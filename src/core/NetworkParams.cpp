@@ -35,7 +35,7 @@ const NetworkParams& NetworkParams::mainnet() noexcept {
         8332,
         {"13.52.204.14", "18.222.10.87"}, // Placeholder static seeds for Mainnet
         1789402913,                       // Epoch when Phase 25 was implemented
-        0x1e0fffff,                       // Genesis target
+        0x207fffff,                       // Genesis target
         148692,                           // Genesis nonce
         "BlockCore Mainnet Genesis - Sept 2026",
         1ULL * 100'000'000ULL            // 1 coin reward
@@ -52,7 +52,7 @@ const NetworkParams& NetworkParams::testnet() noexcept {
         18332,
         {"testnet-seed.blockcore.network"},
         1789273052,
-        0x1d00ffff,
+        0x207fffff,
         0, // Nonce
         "BlockCore Testnet Genesis",
         1ULL * 100'000'000ULL

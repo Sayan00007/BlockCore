@@ -46,8 +46,8 @@ public:
     /// Saves the wallet to the specified file
     auto save(const std::string& filepath) const -> Result<void>;
 
-    /// Generates a new address by incrementing the derivation path (BIP44)
-    auto generateNewAddress() -> Result<core::Address>;
+    /// Generates a new address (BIP44 for LEGACY, standalone for PQC)
+    auto generateNewAddress(core::AddressType type = core::AddressType::LEGACY) -> Result<core::Address>;
 
     /// Returns a list of all derived addresses in the wallet
     [[nodiscard]] auto getAddresses() const -> std::vector<core::Address>;
@@ -71,6 +71,10 @@ private:
 
     // Cache of derived addresses to their derivation index (m/44'/0'/0'/0/index)
     std::unordered_map<core::Address, uint32_t> derived_keys_;
+    
+    // Standalone keys for algorithms that don't support HD derivation (like Dilithium)
+    // Map of Address -> pair(PublicKey, PrivateKey)
+    std::unordered_map<core::Address, std::pair<ByteVec, ByteVec>> standalone_keys_;
 };
 
 } // namespace blockchain::wallet

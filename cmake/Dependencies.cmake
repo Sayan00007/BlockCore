@@ -172,3 +172,22 @@ FetchContent_Declare(
 
 set(BUILD_WASI OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(wasm3)
+
+# ==============================================================================
+# 10. liboqs (Open Quantum Safe wrapper for Post-Quantum Crypto)
+# ==============================================================================
+
+FetchContent_Declare(
+    liboqs
+    GIT_REPOSITORY  https://github.com/open-quantum-safe/liboqs.git
+    GIT_TAG         0.10.1
+    GIT_SHALLOW     TRUE
+)
+
+set(OQS_BUILD_ONLY_LIB ON CACHE BOOL "" FORCE)
+set(OQS_USE_OPENSSL OFF CACHE BOOL "" FORCE)
+set(OQS_ENABLE_KEM OFF CACHE BOOL "" FORCE)
+set(OQS_ENABLE_SIG_DILITHIUM ON CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(liboqs)
+
+target_include_directories(oqs INTERFACE $<BUILD_INTERFACE:${liboqs_BINARY_DIR}/include>)

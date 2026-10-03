@@ -11,6 +11,45 @@
 
 namespace blockchain::wallet {
 
+namespace core = blockchain::core;
+
+namespace {
+
+auto hexEncode(const ByteVec& data) -> std::string {
+    constexpr char kHexChars[] = "0123456789abcdef";
+    std::string result;
+    result.reserve(data.size() * 2);
+    for (auto byte : data) {
+        auto val = static_cast<std::uint8_t>(byte);
+        result.push_back(kHexChars[val >> 4]);
+        result.push_back(kHexChars[val & 0x0F]);
+    }
+    return result;
+}
+
+auto hexDecode(std::string_view hex) -> std::optional<ByteVec> {
+    if (hex.size() % 2 != 0) return std::nullopt;
+    ByteVec result;
+    result.reserve(hex.size() / 2);
+    
+    auto hexVal = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+        if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+        return -1;
+    };
+    
+    for (std::size_t i = 0; i < hex.size(); i += 2) {
+        int h = hexVal(hex[i]);
+        int l = hexVal(hex[i+1]);
+        if (h < 0 || l < 0) return std::nullopt;
+        result.push_back(static_cast<Byte>((h << 4) | l));
+    }
+    return result;
+}
+
+} // namespace
+
 auto Wallet::initializeNew() -> Result<void> {
     ByteVec entropy(16); // 128-bit entropy = 12 words
     if (RAND_bytes(reinterpret_cast<unsigned char*>(entropy.data()), static_cast<int>(entropy.size())) != 1) {
@@ -54,6 +93,18 @@ auto Wallet::load(const std::string& filepath) -> Result<void> {
             mnemonic = line.substr(9);
         } else if (line.starts_with("index=")) {
             saved_index = std::stoul(line.substr(6));
+        } else if (line.starts_with("pqc_key=")) {
+            auto colon = line.find(':', 8);
+            if (colon != std::string::npos) {
+                auto pub_hex = line.substr(8, colon - 8);
+                auto priv_hex = line.substr(colon + 1);
+                auto pub = hexDecode(pub_hex);
+                auto priv = hexDecode(priv_hex);
+                if (pub && priv && !pub->empty() && !priv->empty()) {
+                    core::Address addr = core::Address::fromPublicKey(*pub);
+                    standalone_keys_[addr] = std::make_pair(std::move(*pub), std::move(*priv));
+                }
+            }
         }
     }
 
@@ -63,7 +114,7 @@ auto Wallet::load(const std::string& filepath) -> Result<void> {
 
         // Restore addresses up to saved_index
         for (uint32_t i = 0; i < saved_index; ++i) {
-            auto addr_res = generateNewAddress();
+            auto addr_res = generateNewAddress(core::AddressType::LEGACY);
             if (!addr_res) return std::unexpected(addr_res.error());
         }
     } else {
@@ -84,6 +135,10 @@ auto Wallet::save(const std::string& filepath) const -> Result<void> {
     file << "# BlockCore HD Wallet file\n";
     file << "mnemonic=" << mnemonic_ << "\n";
     file << "index=" << address_index_ << "\n";
+    
+    for (const auto& [addr, keys] : standalone_keys_) {
+        file << "pqc_key=" << hexEncode(keys.first) << ":" << hexEncode(keys.second) << "\n";
+    }
 
     return {};
 }
@@ -97,7 +152,19 @@ auto Wallet::deriveKey(uint32_t index) const -> Result<HDNode> {
     return BIP32::derivePath(master_node_.value(), path);
 }
 
-auto Wallet::generateNewAddress() -> Result<core::Address> {
+auto Wallet::generateNewAddress(core::AddressType type) -> Result<core::Address> {
+    if (type == core::AddressType::PQC) {
+        auto keypair_res = core::crypto::generateKeyPair(core::crypto::SignatureScheme::DILITHIUM2);
+        if (!keypair_res) return std::unexpected(keypair_res.error());
+        
+        auto& priv_key = keypair_res.value().first;
+        auto& pub_key = keypair_res.value().second;
+        
+        core::Address addr = core::Address::fromPublicKey(pub_key);
+        standalone_keys_[addr] = std::make_pair(pub_key, priv_key);
+        return addr;
+    }
+
     auto node_res = deriveKey(address_index_);
     if (!node_res) return std::unexpected(node_res.error());
 
@@ -113,18 +180,27 @@ auto Wallet::generateNewAddress() -> Result<core::Address> {
 
 auto Wallet::getAddresses() const -> std::vector<core::Address> {
     std::vector<core::Address> addrs;
-    addrs.reserve(derived_keys_.size());
+    addrs.reserve(derived_keys_.size() + standalone_keys_.size());
     for (const auto& [addr, _] : derived_keys_) {
+        addrs.push_back(addr);
+    }
+    for (const auto& [addr, _] : standalone_keys_) {
         addrs.push_back(addr);
     }
     return addrs;
 }
 
 auto Wallet::hasAddress(const core::Address& address) const -> bool {
-    return derived_keys_.find(address) != derived_keys_.end();
+    if (derived_keys_.find(address) != derived_keys_.end()) return true;
+    return standalone_keys_.find(address) != standalone_keys_.end();
 }
 
 auto Wallet::sign(const core::Address& address, const Hash256& hash) const -> Result<ByteVec> {
+    auto st_it = standalone_keys_.find(address);
+    if (st_it != standalone_keys_.end()) {
+        return core::crypto::sign(hash, st_it->second.second); // second is private_key
+    }
+
     auto it = derived_keys_.find(address);
     if (it == derived_keys_.end()) {
         return makeError(ErrorCode::kNotFound, "Address not found in wallet");
@@ -133,10 +209,15 @@ auto Wallet::sign(const core::Address& address, const Hash256& hash) const -> Re
     auto node_res = deriveKey(it->second);
     if (!node_res) return std::unexpected(node_res.error());
 
-    return core::crypto::sign(hash, node_res.value().private_key);
+    return core::crypto::sign(hash, node_res.value().getPrefixedPrivateKey());
 }
 
 auto Wallet::getPublicKey(const core::Address& address) const -> Result<ByteVec> {
+    auto st_it = standalone_keys_.find(address);
+    if (st_it != standalone_keys_.end()) {
+        return st_it->second.first; // first is public_key
+    }
+
     auto it = derived_keys_.find(address);
     if (it == derived_keys_.end()) {
         return makeError(ErrorCode::kNotFound, "Address not found in wallet");

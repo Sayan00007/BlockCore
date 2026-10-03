@@ -408,12 +408,24 @@ json RpcServer::Impl::getpeerinfo(const json&) {
     return info;
 }
 
-json RpcServer::Impl::getnewaddress(const json&) {
+json RpcServer::Impl::getnewaddress(const json& params) {
     if (!wallet_manager || !wallet_manager->getWallet()) {
         throw std::runtime_error("Wallet is not loaded");
     }
 
-    auto addr_res = wallet_manager->getWallet()->generateNewAddress();
+    core::AddressType type = core::AddressType::LEGACY;
+    if (params.is_array() && params.size() > 0) {
+        std::string type_str = params[0].get<std::string>();
+        if (type_str == "pqc") {
+            type = core::AddressType::PQC;
+        } else if (type_str == "legacy") {
+            type = core::AddressType::LEGACY;
+        } else {
+            throw std::runtime_error("Invalid address type. Use 'legacy' or 'pqc'");
+        }
+    }
+
+    auto addr_res = wallet_manager->getWallet()->generateNewAddress(type);
     if (!addr_res.has_value()) {
         throw std::runtime_error("Failed to generate address");
     }

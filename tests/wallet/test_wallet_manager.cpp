@@ -35,6 +35,7 @@ TEST_F(WalletManagerTest, InitialBalanceIsZero) {
 
 TEST_F(WalletManagerTest, CreateTransactionInsufficientFunds) {
     Wallet temp_wallet;
+    ASSERT_TRUE(temp_wallet.initializeNew().has_value());
     auto addr_res = temp_wallet.generateNewAddress();
     ASSERT_TRUE(addr_res.has_value());
 

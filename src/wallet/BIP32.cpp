@@ -40,8 +40,16 @@ auto hash160(ByteSpan data) -> ByteVec {
 
 } // namespace
 
+auto HDNode::getPrefixedPrivateKey() const -> ByteVec {
+    ByteVec prefixed_priv;
+    prefixed_priv.reserve(33);
+    prefixed_priv.push_back(static_cast<Byte>(core::crypto::SignatureScheme::SECP256K1));
+    prefixed_priv.insert(prefixed_priv.end(), private_key.begin(), private_key.end());
+    return prefixed_priv;
+}
+
 auto HDNode::getPublicKey() const -> Result<ByteVec> {
-    return core::crypto::derivePublicKey(private_key);
+    return core::crypto::derivePublicKey(getPrefixedPrivateKey());
 }
 
 auto BIP32::deriveMasterNode(ByteSpan seed) -> Result<HDNode> {

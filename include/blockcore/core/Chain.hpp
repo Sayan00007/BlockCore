@@ -36,6 +36,7 @@
 #include <vector>
 #include <cstring>
 #include <deque>
+#include <unordered_set>
 
 // Hash256Hash is now defined in Types.hpp
 
@@ -59,6 +60,7 @@ constexpr std::size_t kMaxReorgDepth = 100;     ///< Maximum allowed reorganizat
 struct UndoBlock {
     Hash256 block_hash;
     std::vector<std::pair<TxOutPoint, UtxoEntry>> spent_utxos;
+    std::vector<KeyImage> spent_key_images; // Added for RingCT rollbacks
 };
 
 // ==============================================================================
@@ -187,6 +189,9 @@ private:
 
     /// Active UTXO set
     std::unordered_map<TxOutPoint, UtxoEntry, TxOutPointHash> utxo_set_;
+
+    /// Spent Key Images for RingCT (v3) double-spend prevention
+    std::unordered_set<KeyImage, Hash256Hash> spent_key_images_;
 
     /// Undo data for the last kMaxReorgDepth blocks
     std::deque<UndoBlock> undo_blocks_;

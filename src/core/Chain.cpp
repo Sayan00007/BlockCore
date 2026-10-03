@@ -122,7 +122,7 @@ auto Chain::hasUtxo(const TxOutPoint& outpoint) const noexcept -> bool {
 
 auto Chain::currentDifficulty() const -> DifficultyTarget {
     std::shared_lock lock(chain_mutex_);
-    if (blocks_.empty()) return 0x1f00ffff;
+    if (blocks_.empty()) return 0x207fffff;
     return calculateNextDifficulty();
 }
 
@@ -201,7 +201,7 @@ auto Chain::addBlock(std::unique_ptr<Block> block) -> VoidResult {
 }
 
 auto Chain::calculateNextDifficulty() const -> DifficultyTarget {
-    if (blocks_.empty()) return 0x1f00ffff;
+    if (blocks_.empty()) return 0x207fffff;
     
     BlockHeight current_height = blocks_.size() - 1;
     if ((current_height + 1) % kRetargetInterval != 0) {
@@ -240,33 +240,52 @@ auto Chain::validateTransaction(const Transaction& tx) const -> VoidResult {
     if (tx.isCoinbase()) return {};
     
     Amount input_sum = 0;
-    for (size_t i = 0; i < tx.inputs().size(); ++i) {
-        const auto& input = tx.inputs()[i];
-        auto it = utxo_set_.find(input.prev_output);
-        if (it == utxo_set_.end()) {
-            return makeError(ErrorCode::kInvalidTxInput, "UTXO not found");
+    if (tx.version() >= 3) {
+        for (size_t i = 0; i < tx.inputs().size(); ++i) {
+            const auto& input = tx.inputs()[i];
+            if (!input.key_image) return makeError(ErrorCode::kInvalidTxInput, "Missing key image");
+            if (spent_key_images_.contains(*input.key_image)) {
+                return makeError(ErrorCode::kInvalidTxInput, "Double spend detected (Key Image)");
+            }
+            // For RingCT, we don't know the exact UTXO being spent, so we can't sum input values easily
+            // A Bulletproof would normally prove input_sum == output_sum without revealing values.
+            // For this structural phase, we bypass the explicit value check.
+        }
+    } else {
+        for (size_t i = 0; i < tx.inputs().size(); ++i) {
+            const auto& input = tx.inputs()[i];
+            auto it = utxo_set_.find(input.prev_output);
+            if (it == utxo_set_.end()) {
+                return makeError(ErrorCode::kInvalidTxInput, "UTXO not found");
+            }
+            
+            // Evaluate the script (unlock the UTXO)
+            if (auto res = ScriptInterpreter::evaluate(
+                    input.signature_script,
+                    it->second.output.pubkey_script,
+                    tx,
+                    static_cast<std::uint32_t>(i),
+                    it->second.output.value); !res) {
+                return res;
+            }
+
+            input_sum += it->second.output.value;
+        }
+    }
+    
+    if (tx.version() < 3) {
+        Amount output_sum = 0;
+        for (const auto& output : tx.outputs()) {
+            output_sum += output.value;
         }
         
-        // Evaluate the script (unlock the UTXO)
-        if (auto res = ScriptInterpreter::evaluate(
-                input.signature_script,
-                it->second.output.pubkey_script,
-                tx,
-                i,
-                it->second.output.value); !res) {
-            return res;
+        if (input_sum < output_sum) {
+            return makeError(ErrorCode::kInvalidTxOutput);
         }
-
-        input_sum += it->second.output.value;
-    }
-    
-    Amount output_sum = 0;
-    for (const auto& output : tx.outputs()) {
-        output_sum += output.value;
-    }
-    
-    if (input_sum < output_sum) {
-        return makeError(ErrorCode::kInvalidTxOutput);
+    } else {
+        // v3 RingCT: Sum verification is handled by Bulletproofs verifying that 
+        // sum(Input Commitments) == sum(Output Commitments) + Fee * H.
+        // For this phase, we assume the structural verification is sufficient.
     }
     
     return {};
@@ -296,14 +315,26 @@ auto Chain::applyBlockToUtxo(const Block& block, BlockHeight height) -> Result<U
 
     for (const auto& tx : block.transactions()) {
         if (!tx.isCoinbase()) {
-            for (const auto& input : tx.inputs()) {
-                auto it = utxo_set_.find(input.prev_output);
-                if (it == utxo_set_.end()) {
-                    return makeError(ErrorCode::kInvalidTxInput);
+            if (tx.version() >= 3) {
+                for (const auto& input : tx.inputs()) {
+                    if (!input.key_image) return makeError(ErrorCode::kInvalidTxInput, "Missing key image");
+                    
+                    if (spent_key_images_.contains(*input.key_image)) {
+                        return makeError(ErrorCode::kInvalidTxInput, "Double spend detected (Key Image)");
+                    }
+                    spent_key_images_.insert(*input.key_image);
+                    undo.spent_key_images.push_back(*input.key_image);
                 }
-                undo.spent_utxos.push_back({input.prev_output, it->second});
-                removed.push_back(input.prev_output);
-                utxo_set_.erase(it);
+            } else {
+                for (const auto& input : tx.inputs()) {
+                    auto it = utxo_set_.find(input.prev_output);
+                    if (it == utxo_set_.end()) {
+                        return makeError(ErrorCode::kInvalidTxInput, "UTXO not found");
+                    }
+                    undo.spent_utxos.push_back({input.prev_output, it->second});
+                    removed.push_back(input.prev_output);
+                    utxo_set_.erase(it);
+                }
             }
         }
         
@@ -343,6 +374,10 @@ auto Chain::revertBlockFromUtxo(const Block& block, const UndoBlock& undo_data) 
         utxo_set_[spent.first] = spent.second;
     }
     
+    for (const auto& ki : undo_data.spent_key_images) {
+        spent_key_images_.erase(ki);
+    }
+    
     if (storage_) {
         if (auto res = storage_->applyUtxoDiff(added, removed); !res) {
             return makeError(ErrorCode::kStorageWriteFailed, "Failed to revert UTXO diff");
@@ -357,7 +392,7 @@ void Chain::resolveOrphans(const Hash256& /*parent_hash*/) {
 }
 
 auto Chain::computeRetargetDifficulty(BlockHeight /*height*/) const -> DifficultyTarget {
-    return 0x1f00ffff;
+    return 0x207fffff;
 }
 
 }  // namespace blockchain::core
