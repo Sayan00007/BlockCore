@@ -1,4 +1,5 @@
 #include "blockcore/core/Script.hpp"
+#include "blockcore/vm/WasmHost.hpp"
 #include <openssl/ripemd.h>
 #include <openssl/sha.h>
 #include <cstring>
@@ -127,6 +128,30 @@ auto ScriptInterpreter::executeScript(
         }
         else if (opcode == static_cast<uint8_t>(Opcode::OP_RETURN)) {
             return makeError(ErrorCode::kInvalidSignature, "OP_RETURN executed");
+        }
+        else if (opcode == static_cast<uint8_t>(Opcode::OP_DEPLOY_WASM)) {
+            // Deploy WASM: simply verifies it's a valid binary
+            if (stack.empty()) return makeError(ErrorCode::kInvalidSignature, "OP_DEPLOY_WASM needs 1 item");
+            auto wasm_bin = stack.back(); stack.pop_back();
+            vm::WasmHost host;
+            if (!host.loadModule(wasm_bin)) {
+                return makeError(ErrorCode::kInvalidSignature, "Invalid WASM binary");
+            }
+            ByteVec res_val(1, std::byte{1});
+            stack.push_back(std::move(res_val));
+        }
+        else if (opcode == static_cast<uint8_t>(Opcode::OP_CALL_WASM)) {
+            if (stack.empty()) return makeError(ErrorCode::kInvalidSignature, "OP_CALL_WASM needs 1 item");
+            auto wasm_bin = stack.back(); stack.pop_back();
+            vm::WasmHost host;
+            if (!host.loadModule(wasm_bin)) {
+                return makeError(ErrorCode::kInvalidSignature, "Failed to load WASM binary");
+            }
+            if (!host.executeContract(tx)) {
+                return makeError(ErrorCode::kInvalidSignature, "WASM contract execution failed");
+            }
+            ByteVec res_val(1, std::byte{1});
+            stack.push_back(std::move(res_val));
         }
         else {
             return makeError(ErrorCode::kInvalidSignature, "Unknown or unsupported opcode: " + std::to_string(opcode));

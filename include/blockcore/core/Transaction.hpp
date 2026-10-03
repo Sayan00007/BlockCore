@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <vector>
+#include <optional>
 
 namespace blockchain::core {
 
@@ -38,16 +39,17 @@ struct TxInput {
     TxOutPoint prev_output{};          ///< The UTXO being spent
     ByteVec    signature_script{};     ///< Unlocking script (digital signature + pubkey)
     std::uint32_t sequence{0xFFFFFFFF}; ///< Sequence number (nLockTime support)
+    std::optional<ByteVec> redeemer;    ///< WASM smart contract input arguments
 
     /// Serialize this input into the provided buffer
-    void serialize(ByteVec& buffer) const;
+    void serialize(ByteVec& buffer, std::uint32_t tx_version = 1) const;
 
     /// Deserialize a TxInput from a byte span
     /// Returns the parsed input and the number of bytes consumed
-    [[nodiscard]] static auto deserialize(ByteSpan data) -> Result<std::pair<TxInput, std::size_t>>;
+    [[nodiscard]] static auto deserialize(ByteSpan data, std::uint32_t tx_version = 1) -> Result<std::pair<TxInput, std::size_t>>;
 
     /// Estimated size in bytes (for block size limit checks)
-    [[nodiscard]] auto estimatedSize() const noexcept -> std::size_t;
+    [[nodiscard]] auto estimatedSize(std::uint32_t tx_version = 1) const noexcept -> std::size_t;
 };
 
 // ==============================================================================
@@ -57,15 +59,16 @@ struct TxInput {
 struct TxOutput {
     Amount  value{0};              ///< Value in smallest units (no floating point)
     ByteVec pubkey_script{};       ///< Locking script (hash of recipient's public key)
+    std::optional<ByteVec> datum;  ///< WASM smart contract state
 
     /// Serialize this output into the provided buffer
-    void serialize(ByteVec& buffer) const;
+    void serialize(ByteVec& buffer, std::uint32_t tx_version = 1) const;
 
     /// Deserialize a TxOutput from a byte span
-    [[nodiscard]] static auto deserialize(ByteSpan data) -> Result<std::pair<TxOutput, std::size_t>>;
+    [[nodiscard]] static auto deserialize(ByteSpan data, std::uint32_t tx_version = 1) -> Result<std::pair<TxOutput, std::size_t>>;
 
     /// Estimated size in bytes
-    [[nodiscard]] auto estimatedSize() const noexcept -> std::size_t;
+    [[nodiscard]] auto estimatedSize(std::uint32_t tx_version = 1) const noexcept -> std::size_t;
 };
 
 // ==============================================================================

@@ -92,6 +92,9 @@ add_subdirectory(src/wallet)
 add_subdirectory(src/rpc)
 add_subdirectory(src/mining)
 
+# blockchain::vm — WASM Smart Contract VM
+add_subdirectory(src/vm)
+
 # ==============================================================================
 # Executable Targets
 # ==============================================================================

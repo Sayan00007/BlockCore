@@ -159,3 +159,16 @@ set(LEVELDB_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(LEVELDB_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(leveldb)
 
+# ==============================================================================
+# 9. Wasm3 (WebAssembly interpreter for smart contracts)
+# ==============================================================================
+
+FetchContent_Declare(
+    wasm3
+    GIT_REPOSITORY  https://github.com/wasm3/wasm3.git
+    GIT_TAG         v0.5.0
+    GIT_SHALLOW     TRUE
+)
+
+set(BUILD_WASI OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(wasm3)

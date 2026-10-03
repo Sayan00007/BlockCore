@@ -42,7 +42,7 @@ auto TxOutPointHash::operator()(const TxOutPoint& point) const noexcept -> std::
 // TxInput Serialization
 // ==============================================================================
 
-void TxInput::serialize(ByteVec& buffer) const {
+void TxInput::serialize(ByteVec& buffer, std::uint32_t tx_version) const {
     // prev_output: tx_hash (32 bytes) + output_index (4 bytes LE)
     writeArray(buffer, prev_output.tx_hash);
     writeLE<std::uint32_t>(buffer, prev_output.output_index);
@@ -53,9 +53,19 @@ void TxInput::serialize(ByteVec& buffer) const {
 
     // sequence (4 bytes LE)
     writeLE<std::uint32_t>(buffer, sequence);
+
+    // WASM redeemer (v2+)
+    if (tx_version >= 2) {
+        if (redeemer) {
+            writeCompactSize(buffer, redeemer->size());
+            writeBytes(buffer, ByteSpan{redeemer->data(), redeemer->size()});
+        } else {
+            writeCompactSize(buffer, 0); // null redeemer
+        }
+    }
 }
 
-auto TxInput::deserialize(ByteSpan data) -> Result<std::pair<TxInput, std::size_t>> {
+auto TxInput::deserialize(ByteSpan data, std::uint32_t tx_version) -> Result<std::pair<TxInput, std::size_t>> {
     std::size_t offset = 0;
     TxInput input;
 
@@ -82,31 +92,61 @@ auto TxInput::deserialize(ByteSpan data) -> Result<std::pair<TxInput, std::size_
     if (!seq) return std::unexpected(seq.error());
     input.sequence = *seq;
 
+    // WASM redeemer (v2+)
+    if (tx_version >= 2) {
+        auto redeemer_len = readCompactSize(data, offset);
+        if (!redeemer_len) return std::unexpected(redeemer_len.error());
+        if (*redeemer_len > 0) {
+            auto red = readBytes(data, static_cast<std::size_t>(*redeemer_len), offset);
+            if (!red) return std::unexpected(red.error());
+            input.redeemer = std::move(*red);
+        }
+    }
+
     return std::make_pair(std::move(input), offset);
 }
 
-auto TxInput::estimatedSize() const noexcept -> std::size_t {
-    return kHashSize                                      // tx_hash
-         + sizeof(std::uint32_t)                          // output_index
-         + compactSizeLength(signature_script.size())     // script length prefix
-         + signature_script.size()                        // script data
-         + sizeof(std::uint32_t);                         // sequence
+auto TxInput::estimatedSize(std::uint32_t tx_version) const noexcept -> std::size_t {
+    std::size_t sz = kHashSize                            // tx_hash
+                   + sizeof(std::uint32_t)                // output_index
+                   + compactSizeLength(signature_script.size())
+                   + signature_script.size()
+                   + sizeof(std::uint32_t);               // sequence
+                   
+    if (tx_version >= 2) {
+        if (redeemer) {
+            sz += compactSizeLength(redeemer->size()) + redeemer->size();
+        } else {
+            sz += compactSizeLength(0);
+        }
+    }
+    return sz;
 }
 
 // ==============================================================================
 // TxOutput Serialization
 // ==============================================================================
 
-void TxOutput::serialize(ByteVec& buffer) const {
+void TxOutput::serialize(ByteVec& buffer, std::uint32_t tx_version) const {
     // value (8 bytes LE)
     writeLE<std::int64_t>(buffer, value);
 
     // pubkey_script: CompactSize length + raw bytes
     writeCompactSize(buffer, pubkey_script.size());
     writeBytes(buffer, ByteSpan{pubkey_script.data(), pubkey_script.size()});
+
+    // WASM datum (v2+)
+    if (tx_version >= 2) {
+        if (datum) {
+            writeCompactSize(buffer, datum->size());
+            writeBytes(buffer, ByteSpan{datum->data(), datum->size()});
+        } else {
+            writeCompactSize(buffer, 0); // null datum
+        }
+    }
 }
 
-auto TxOutput::deserialize(ByteSpan data) -> Result<std::pair<TxOutput, std::size_t>> {
+auto TxOutput::deserialize(ByteSpan data, std::uint32_t tx_version) -> Result<std::pair<TxOutput, std::size_t>> {
     std::size_t offset = 0;
     TxOutput output;
 
@@ -123,13 +163,33 @@ auto TxOutput::deserialize(ByteSpan data) -> Result<std::pair<TxOutput, std::siz
     if (!script) return std::unexpected(script.error());
     output.pubkey_script = std::move(*script);
 
+    // WASM datum (v2+)
+    if (tx_version >= 2) {
+        auto datum_len = readCompactSize(data, offset);
+        if (!datum_len) return std::unexpected(datum_len.error());
+        if (*datum_len > 0) {
+            auto dat = readBytes(data, static_cast<std::size_t>(*datum_len), offset);
+            if (!dat) return std::unexpected(dat.error());
+            output.datum = std::move(*dat);
+        }
+    }
+
     return std::make_pair(std::move(output), offset);
 }
 
-auto TxOutput::estimatedSize() const noexcept -> std::size_t {
-    return sizeof(Amount)                                  // value
-         + compactSizeLength(pubkey_script.size())         // script length prefix
-         + pubkey_script.size();                           // script data
+auto TxOutput::estimatedSize(std::uint32_t tx_version) const noexcept -> std::size_t {
+    std::size_t sz = sizeof(Amount)                                  // value
+                   + compactSizeLength(pubkey_script.size())         // script length prefix
+                   + pubkey_script.size();                           // script data
+                   
+    if (tx_version >= 2) {
+        if (datum) {
+            sz += compactSizeLength(datum->size()) + datum->size();
+        } else {
+            sz += compactSizeLength(0);
+        }
+    }
+    return sz;
 }
 
 // ==============================================================================
@@ -177,12 +237,12 @@ auto Transaction::estimatedSize() const noexcept -> std::size_t {
 
     size += compactSizeLength(inputs_.size());
     for (const auto& input : inputs_) {
-        size += input.estimatedSize();
+        size += input.estimatedSize(version_);
     }
 
     size += compactSizeLength(outputs_.size());
     for (const auto& output : outputs_) {
-        size += output.estimatedSize();
+        size += output.estimatedSize(version_);
     }
 
     size += sizeof(Timestamp);  // lock_time
@@ -196,13 +256,13 @@ void Transaction::serialize(ByteVec& buffer) const {
     // inputs: CompactSize count + each input
     writeCompactSize(buffer, inputs_.size());
     for (const auto& input : inputs_) {
-        input.serialize(buffer);
+        input.serialize(buffer, version_);
     }
 
     // outputs: CompactSize count + each output
     writeCompactSize(buffer, outputs_.size());
     for (const auto& output : outputs_) {
-        output.serialize(buffer);
+        output.serialize(buffer, version_);
     }
 
     // lock_time (8 bytes LE)
@@ -224,7 +284,7 @@ auto Transaction::deserialize(ByteSpan data) -> Result<std::pair<Transaction, st
     inputs.reserve(static_cast<std::size_t>(*input_count));
     for (std::uint64_t i = 0; i < *input_count; ++i) {
         auto remaining = data.subspan(offset);
-        auto input_result = TxInput::deserialize(remaining);
+        auto input_result = TxInput::deserialize(remaining, *ver);
         if (!input_result) return std::unexpected(input_result.error());
         offset += input_result->second;
         inputs.push_back(std::move(input_result->first));
@@ -238,7 +298,7 @@ auto Transaction::deserialize(ByteSpan data) -> Result<std::pair<Transaction, st
     outputs.reserve(static_cast<std::size_t>(*output_count));
     for (std::uint64_t i = 0; i < *output_count; ++i) {
         auto remaining = data.subspan(offset);
-        auto output_result = TxOutput::deserialize(remaining);
+        auto output_result = TxOutput::deserialize(remaining, *ver);
         if (!output_result) return std::unexpected(output_result.error());
         offset += output_result->second;
         outputs.push_back(std::move(output_result->first));

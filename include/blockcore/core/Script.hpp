@@ -23,7 +23,11 @@ enum class Opcode : uint8_t {
     OP_EQUALVERIFY  = 0x88,
     OP_HASH160      = 0xA9,
     OP_CHECKSIG     = 0xAC,
-    OP_RETURN       = 0x6A
+    OP_RETURN       = 0x6A,
+    
+    // WASM Smart Contract Opcodes
+    OP_DEPLOY_WASM  = 0xD0,
+    OP_CALL_WASM    = 0xD1
 };
 
 class ScriptInterpreter {
