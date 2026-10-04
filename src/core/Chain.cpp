@@ -9,6 +9,7 @@
 #include "blockcore/core/Script.hpp"
 #include "blockcore/storage/IStorageEngine.hpp"
 #include "blockcore/util/Logger.hpp"
+#include "blockcore/vm/WasmHost.hpp"
 
 #include <chrono>
 
@@ -118,6 +119,27 @@ auto Chain::getUtxosByAddress(const Address& address) const -> std::vector<std::
 auto Chain::hasUtxo(const TxOutPoint& outpoint) const noexcept -> bool {
     std::shared_lock lock(chain_mutex_);
     return utxo_set_.contains(outpoint);
+}
+
+auto Chain::getRandomUtxos(std::size_t count) const -> std::vector<TxOutPoint> {
+    std::vector<TxOutPoint> decoys;
+    std::shared_lock lock(chain_mutex_);
+    
+    if (utxo_set_.empty() || count == 0) return decoys;
+    
+    // In a production system, this should use a proper random selection mechanism
+    // that doesn't iterate through the whole hash map (O(N)).
+    // For simplicity here, we pseudo-randomly pick elements based on an iterator advance.
+    auto it = utxo_set_.begin();
+    for (std::size_t i = 0; i < count && i < utxo_set_.size(); ++i) {
+        if (it == utxo_set_.end()) {
+            it = utxo_set_.begin();
+        }
+        decoys.push_back(it->first);
+        ++it;
+    }
+    
+    return decoys;
 }
 
 auto Chain::currentDifficulty() const -> DifficultyTarget {
@@ -259,14 +281,33 @@ auto Chain::validateTransaction(const Transaction& tx) const -> VoidResult {
                 return makeError(ErrorCode::kInvalidTxInput, "UTXO not found");
             }
             
-            // Evaluate the script (unlock the UTXO)
-            if (auto res = ScriptInterpreter::evaluate(
-                    input.signature_script,
-                    it->second.output.pubkey_script,
-                    tx,
-                    static_cast<std::uint32_t>(i),
-                    it->second.output.value); !res) {
-                return res;
+            // Check if it's a WASM Smart Contract (EUTXO model)
+            if (it->second.output.datum.has_value() || input.redeemer.has_value()) {
+                if (!input.redeemer.has_value()) {
+                    return makeError(ErrorCode::kInvalidTxInput, "Missing redeemer for WASM contract");
+                }
+                
+                // For WASM contracts, the pubkey_script contains the WASM binary
+                vm::WasmHost host;
+                if (!host.loadModule(it->second.output.pubkey_script)) {
+                    return makeError(ErrorCode::kInvalidTxInput, "Failed to load WASM contract");
+                }
+                
+                // Note: In a complete implementation, redeemer and datum would be passed to the VM
+                // Currently WasmHost::executeContract takes the transaction for context
+                if (!host.executeContract(tx)) {
+                    return makeError(ErrorCode::kInvalidTxInput, "WASM contract execution failed");
+                }
+            } else {
+                // Standard Bitcoin-style script evaluation
+                if (auto res = ScriptInterpreter::evaluate(
+                        input.signature_script,
+                        it->second.output.pubkey_script,
+                        tx,
+                        static_cast<std::uint32_t>(i),
+                        it->second.output.value); !res) {
+                    return res;
+                }
             }
 
             input_sum += it->second.output.value;

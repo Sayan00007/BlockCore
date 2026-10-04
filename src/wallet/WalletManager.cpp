@@ -213,4 +213,124 @@ void WalletManager::onBlockAccepted(const core::SharedBlock& block, BlockHeight 
     }
 }
 
+auto WalletManager::createRingCtTransaction(const core::Address& to_address, 
+                                            Amount amount, 
+                                            Amount fee,
+                                            size_t ring_size) -> Result<std::unique_ptr<core::Transaction>> {
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    Amount target_amount = amount + fee;
+    Amount collected_amount = 0;
+    std::vector<core::TxOutPoint> selected_utxos;
+
+    for (const auto& [outpoint, utxo] : utxos_) {
+        selected_utxos.push_back(outpoint);
+        collected_amount += utxo.value;
+        if (collected_amount >= target_amount) break;
+    }
+
+    if (collected_amount < target_amount) {
+        return makeError(ErrorCode::kInsufficientFunds, "Insufficient funds for RingCT tx");
+    }
+
+    std::vector<core::TxInput> inputs;
+    for (std::size_t i = 0; i < selected_utxos.size(); ++i) {
+        const auto& outpoint = selected_utxos[i];
+        const auto& utxo = utxos_[outpoint];
+
+        core::TxInput input{};
+        input.prev_output = outpoint; 
+        
+        core::Address owner_addr;
+        bool found_owner = false;
+        for (const auto& addr : wallet_->getAddresses()) {
+            const auto& hash = addr.getHash();
+            bool is_p2pkh = utxo.pubkey_script.size() == 25 &&
+                            utxo.pubkey_script[0] == std::byte{0x76} &&
+                            utxo.pubkey_script[1] == std::byte{0xA9} &&
+                            utxo.pubkey_script[2] == std::byte{0x14} &&
+                            utxo.pubkey_script[23] == std::byte{0x88} &&
+                            utxo.pubkey_script[24] == std::byte{0xAC};
+            if (is_p2pkh && std::equal(hash.begin(), hash.end(), utxo.pubkey_script.begin() + 3)) {
+                owner_addr = addr;
+                found_owner = true;
+                break;
+            } else if (utxo.pubkey_script.size() == hash.size() &&
+                       std::equal(utxo.pubkey_script.begin(), utxo.pubkey_script.end(), hash.begin())) {
+                owner_addr = addr;
+                found_owner = true;
+                break;
+            }
+        }
+        if (!found_owner) return makeError(ErrorCode::kSigningFailed, "Owner not found");
+
+        auto decoys = chain_.getRandomUtxos(ring_size - 1);
+        std::vector<core::TxOutPoint> ring_outpoints = decoys;
+        ring_outpoints.push_back(outpoint); 
+        
+        input.ring_outputs = ring_outpoints;
+        
+        auto ki_res = wallet_->generateKeyImage(owner_addr);
+        if (!ki_res) {
+            return makeError(ki_res.error().code(), "Failed to generate Key Image");
+        }
+        input.key_image = ki_res.value();
+        
+        inputs.push_back(std::move(input));
+    }
+
+    std::vector<core::TxOutput> outputs;
+    
+    core::TxOutput primary_out{};
+    primary_out.value = amount;
+    
+    const auto& to_hash = to_address.getHash();
+    primary_out.pubkey_script.push_back(std::byte{0x76});
+    primary_out.pubkey_script.push_back(std::byte{0xA9});
+    primary_out.pubkey_script.push_back(std::byte{0x14});
+    primary_out.pubkey_script.insert(primary_out.pubkey_script.end(), to_hash.begin(), to_hash.end());
+    primary_out.pubkey_script.push_back(std::byte{0x88});
+    primary_out.pubkey_script.push_back(std::byte{0xAC});
+    
+    auto pc_res = core::crypto::createPedersenCommitment(amount, ByteVec(32, std::byte{0x01})); 
+    if (pc_res) primary_out.commitment = pc_res.value();
+    
+    auto rp_res = core::crypto::generateRangeProof(amount, ByteVec(32, std::byte{0x01}));
+    if (rp_res) primary_out.range_proof = rp_res.value();
+    
+    outputs.push_back(std::move(primary_out));
+
+    if (collected_amount > target_amount) {
+        auto addrs = wallet_->getAddresses();
+        if (addrs.empty()) return makeError(ErrorCode::kNotFound, "No change address");
+        
+        core::TxOutput change_out{};
+        change_out.value = collected_amount - target_amount;
+        
+        const auto& change_hash = addrs[0].getHash();
+        change_out.pubkey_script.push_back(std::byte{0x76});
+        change_out.pubkey_script.push_back(std::byte{0xA9});
+        change_out.pubkey_script.push_back(std::byte{0x14});
+        change_out.pubkey_script.insert(change_out.pubkey_script.end(), change_hash.begin(), change_hash.end());
+        change_out.pubkey_script.push_back(std::byte{0x88});
+        change_out.pubkey_script.push_back(std::byte{0xAC});
+        
+        auto change_pc = core::crypto::createPedersenCommitment(change_out.value, ByteVec(32, std::byte{0x02}));
+        if (change_pc) change_out.commitment = change_pc.value();
+        
+        auto change_rp = core::crypto::generateRangeProof(change_out.value, ByteVec(32, std::byte{0x02}));
+        if (change_rp) change_out.range_proof = change_rp.value();
+        
+        outputs.push_back(std::move(change_out));
+    }
+
+    auto tx = std::make_unique<core::Transaction>(std::move(inputs), std::move(outputs), 3); 
+
+    for (const auto& outpoint : selected_utxos) {
+        utxos_.erase(outpoint);
+    }
+
+    return tx;
+}
+
 } // namespace blockchain::wallet

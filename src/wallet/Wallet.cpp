@@ -229,4 +229,41 @@ auto Wallet::getPublicKey(const core::Address& address) const -> Result<ByteVec>
     return node_res.value().getPublicKey();
 }
 
+auto Wallet::generateKeyImage(const core::Address& address) const -> Result<KeyImage> {
+    auto st_it = standalone_keys_.find(address);
+    if (st_it != standalone_keys_.end()) {
+        return core::crypto::generateKeyImage(st_it->second.second);
+    }
+
+    auto it = derived_keys_.find(address);
+    if (it == derived_keys_.end()) {
+        return makeError(ErrorCode::kNotFound, "Address not found in wallet");
+    }
+
+    auto node_res = deriveKey(it->second);
+    if (!node_res) return std::unexpected(node_res.error());
+
+    return core::crypto::generateKeyImage(node_res.value().getPrefixedPrivateKey());
+}
+
+auto Wallet::generateRingSignature(const core::Address& address, 
+                                   const Hash256& message_hash, 
+                                   std::span<const ByteVec> ring_pubkeys, 
+                                   std::size_t real_index) const -> Result<RingSignature> {
+    auto st_it = standalone_keys_.find(address);
+    if (st_it != standalone_keys_.end()) {
+        return core::crypto::generateRingSignature(message_hash, st_it->second.second, ring_pubkeys, real_index);
+    }
+
+    auto it = derived_keys_.find(address);
+    if (it == derived_keys_.end()) {
+        return makeError(ErrorCode::kNotFound, "Address not found in wallet");
+    }
+
+    auto node_res = deriveKey(it->second);
+    if (!node_res) return std::unexpected(node_res.error());
+
+    return core::crypto::generateRingSignature(message_hash, node_res.value().getPrefixedPrivateKey(), ring_pubkeys, real_index);
+}
+
 } // namespace blockchain::wallet

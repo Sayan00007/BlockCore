@@ -61,6 +61,15 @@ public:
     /// Gets the public key for a given address
     [[nodiscard]] auto getPublicKey(const core::Address& address) const -> Result<ByteVec>;
 
+    /// Generate a Key Image for RingCT double-spend protection
+    [[nodiscard]] auto generateKeyImage(const core::Address& address) const -> Result<KeyImage>;
+
+    /// Generate a Ring Signature
+    [[nodiscard]] auto generateRingSignature(const core::Address& address, 
+                                             const Hash256& message_hash, 
+                                             std::span<const ByteVec> ring_pubkeys, 
+                                             std::size_t real_index) const -> Result<RingSignature>;
+
 private:
     auto deriveKey(uint32_t index) const -> Result<HDNode>;
 

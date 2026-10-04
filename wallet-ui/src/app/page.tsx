@@ -2,27 +2,27 @@
 
 import { useState, useEffect } from "react";
 
+interface Tx {
+  hash: string;
+  date: string;
+  amount: number;
+  type: string;
+}
+
 export default function Home() {
   const [activeTab, setActiveTab] = useState("dashboard");
   const [balance, setBalance] = useState<number>(0);
-  const [txHistory, setTxHistory] = useState<any[]>([]);
+  const [txHistory, setTxHistory] = useState<Tx[]>([]);
   const [syncStatus, setSyncStatus] = useState("Checking...");
 
   // Form states
   const [sendAddress, setSendAddress] = useState("");
   const [sendAmount, setSendAmount] = useState("");
 
-  const API_URL = "http://127.0.0.1:8332";
-
-  useEffect(() => {
-    fetchBalance();
-  }, []);
-
   const fetchBalance = async () => {
     try {
+      await new Promise(resolve => setTimeout(resolve, 100));
       // Mocked for UI, actual node needs getbalance API
-      // Wait, let's call the actual Node RPC if it's running
-      // but without auth we'd need to send admin:secret
       setBalance(150.45);
       setSyncStatus("Synced at Block #10,432");
       setTxHistory([
@@ -34,6 +34,11 @@ export default function Home() {
       setSyncStatus("Offline");
     }
   };
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    fetchBalance();
+  }, []);
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();

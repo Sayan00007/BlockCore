@@ -1,15 +1,24 @@
 #include "blockcore/vm/WasmHost.hpp"
 
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"
 #pragma GCC diagnostic ignored "-Wold-style-cast"
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #pragma GCC diagnostic ignored "-Wconversion"
+#elif defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable: 4100 4200)
+#endif
 
 #include <wasm3.h>
 #include <m3_env.h>
 
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
+#elif defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 #include <iostream>
 
@@ -53,17 +62,28 @@ bool WasmHost::loadModule(const ByteVec& wasm_code) {
 }
 
 // Dummy host API function to inject into WASM
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"
 #pragma GCC diagnostic ignored "-Wold-style-cast"
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #pragma GCC diagnostic ignored "-Wconversion"
+#elif defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable: 4100 4200)
+#endif
+
 m3ApiRawFunction(m3_blockcore_log) {
     m3ApiGetArgMem(const char*, msg);
     std::cout << "[WASM Log]: " << msg << std::endl;
     m3ApiSuccess();
 }
+
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
+#elif defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 void WasmHost::linkHostApi() {
     // Link a basic logging function to the module

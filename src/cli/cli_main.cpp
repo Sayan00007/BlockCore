@@ -97,7 +97,12 @@ int main(int argc, char** argv) {
             std::cout << result.dump(4) << std::endl;
         } else if (*getnewaddress_cmd) {
             blockchain::wallet::Wallet wallet;
-            auto _ = wallet.load("wallet.dat"); // Ignore if it doesn't exist
+            if (!wallet.load("wallet.dat")) {
+                if (!wallet.initializeNew()) {
+                    std::cerr << "Failed to initialize new wallet" << std::endl;
+                    return 1;
+                }
+            }
             
             blockchain::core::AddressType type_enum = blockchain::core::AddressType::LEGACY;
             if (address_type == "pqc") {

@@ -41,7 +41,7 @@ auto BIP39::generateMnemonic(ByteSpan entropy) -> Result<std::string> {
         std::size_t index = 0;
         for (std::size_t j = 0; j < 11; ++j) {
             if (bits[i + j]) {
-                index |= (1 << (10 - j));
+                index |= (1ULL << (10 - j));
             }
         }
         mnemonic += kBIP39Wordlist[index];

@@ -66,7 +66,7 @@ bool Config::getBool(const std::string& key, bool default_val) const {
     if (val.empty()) {
         return default_val;
     }
-    std::transform(val.begin(), val.end(), val.begin(), [](unsigned char c){ return std::tolower(c); });
+    std::transform(val.begin(), val.end(), val.begin(), [](unsigned char c){ return static_cast<char>(std::tolower(c)); });
     if (val == "1" || val == "true" || val == "yes" || val == "on") return true;
     if (val == "0" || val == "false" || val == "no" || val == "off") return false;
     return default_val;

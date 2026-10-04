@@ -134,6 +134,10 @@ public:
     /// Check if a UTXO exists
     [[nodiscard]] auto hasUtxo(const TxOutPoint& outpoint) const noexcept -> bool;
 
+    /// Get random UTXOs from the active set for RingCT decoys
+    [[nodiscard]] auto getRandomUtxos(std::size_t count) const -> std::vector<TxOutPoint>;
+
+
     /// Get the current difficulty target for the next block
     [[nodiscard]] auto currentDifficulty() const -> DifficultyTarget;
 

@@ -6,8 +6,13 @@
 #include <stdexcept>
 
 // OpenSSL 3.0 deprecates low-level digest APIs like RIPEMD160, but they are still heavily used in crypto
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#elif defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable: 4996)
+#endif
 
 namespace blockchain::core {
 
@@ -18,7 +23,11 @@ namespace blockchain::core {
     return pkh;
 }
 
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
+#elif defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 auto ScriptInterpreter::evaluate(
     const ByteVec& sig_script,

@@ -24,6 +24,12 @@ public:
                                          Amount amount, 
                                          Amount fee) -> Result<std::unique_ptr<core::Transaction>>;
 
+    [[nodiscard]] auto createRingCtTransaction(const core::Address& to_address, 
+                                               Amount amount, 
+                                               Amount fee,
+                                               size_t ring_size = 11) -> Result<std::unique_ptr<core::Transaction>>;
+
+
 
 
     [[nodiscard]] auto getWallet() const -> std::shared_ptr<Wallet> { return wallet_; }
