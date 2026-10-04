@@ -1,6 +1,6 @@
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-  let mut node_process = std::process::Command::new("../../build/src/cli/Debug/blockcore_node.exe")
+  let node_process = std::process::Command::new("../../build/src/cli/Debug/blockcore_node.exe")
       .spawn()
       .ok(); // ok() turns Result into Option, ignoring failures for now (e.g. if path is wrong)
 
