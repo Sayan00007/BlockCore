@@ -493,3 +493,20 @@ Bits\) into the Python miner.
 - Conducted full testing loop on all functionality using Node RPC.
 - Removed all TypeScript errors, warning and React Effect cascade loops, resulting in 0 lint issues.
 - The Wallet UI is now an end-to-end operational software.
+
+================================================================================
+[2026-10-04 17:58 IST] Custom Agent Skills & MCP Server Integrations
+================================================================================
+- Installed comprehensive MCP Servers (mcp_config.json) to dramatically expand AI capabilities:
+  * @modelcontextprotocol/server-github (Project Lifecycle)
+  * @docker/mcp-server (Local Testnet Orchestration)
+  * @modelcontextprotocol/server-memory (Knowledge Graph)
+  * mcp-server-sqlite (Block Explorer Indexing Base)
+  * mcp-server-figma (Design-to-Code)
+- Authored custom Antigravity Skills (.gemini/config/skills/) tailored specifically to BlockCore:
+  * cpp-performance: Enforces ASIO zero-copy networking, C++20 memory safety, and cache-line alignment.
+  * applied-cryptography: Guards against Sybil/Eclipse/Time-Jacking attacks and verifies RingCT constant-time execution.
+  * rust-tauri-security: Mandates strict IPC validation and memory safety bridging React and C++ node.
+- Validated the new ust-tauri-security skill by immediately auditing wallet-ui:
+  * Detected a zombie-process vulnerability where lockcore_node.exe was spawned via std::process::Command without a cleanup hook.
+  * Refactored src-tauri/src/lib.rs to retain the Child handle and properly invoke .kill() / .wait() on application exit, closing the memory/process leak.
