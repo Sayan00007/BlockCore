@@ -476,3 +476,20 @@ Bits\) into the Python miner.
   * Reran C++ unit tests: 128 / 128 passed.
   * Linted Web Ecosystem (wallet-ui): 0 warnings, 0 errors.
 - System is now fully functional with 0 errors and 0 warnings.
+
+================================================================================
+[2026-10-04 10:09 IST] GUI Feature Enhancement & JSON-RPC Integration
+================================================================================
+- Successfully transformed the Tauri Desktop Wallet into a fully functional client of the BlockCore node.
+- Integrated standard JSON-RPC capabilities via etch API over HTTP.
+- Implemented real-time dashboard data synchronization (Network height, balances).
+- Enabled seamless transactions via GUI invoking sendtoaddress.
+- Implemented "Coin Control" displaying all UTXOs dynamically retrieved via listunspent.
+- Added a Smart Contract tab allowing mock deployment/execution via raw transactions.
+- Added comprehensive Wallet Settings:
+  * Backup functionality showing 12-word mnemonic phrase (getmnemonic).
+  * Restore functionality taking phrase to reconstruct wallet securely (importmnemonic).
+  * In-UI CPU Mining function leveraging generatetoaddress to mine blocks directly into the wallet.
+- Conducted full testing loop on all functionality using Node RPC.
+- Removed all TypeScript errors, warning and React Effect cascade loops, resulting in 0 lint issues.
+- The Wallet UI is now an end-to-end operational software.
