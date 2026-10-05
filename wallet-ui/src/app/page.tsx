@@ -49,7 +49,7 @@ export default function Home() {
       }
 
       if (currentAddress) {
-          const unspent = await rpcCall("listunspent", [[currentAddress]]);
+          const unspent = await rpcCall("listunspent", [currentAddress]);
           setUtxos(Array.isArray(unspent) ? (unspent as UTXO[]) : []);
       }
 
