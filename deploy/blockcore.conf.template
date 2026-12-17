@@ -1,0 +1,48 @@
+# ==============================================================================
+# BlockCore — Production Node Configuration File Template
+# Path: /data/blockcore/blockcore.conf (or passed via -c / --conf)
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# Network & Storage Settings
+# ------------------------------------------------------------------------------
+# Set to 1 to run on the BlockCore Testnet (magic: BLKT), 0 for Mainnet (magic: BLKC)
+testnet=0
+
+# Blockchain state, LevelDB database, and log storage directory
+datadir=/data/blockcore
+
+# P2P consensus wire protocol port (must match container port mapping 9333)
+port=9333
+
+# Proof-of-Work CPU mining toggle (1 = enable mining, 0 = validate only)
+mine=0
+
+# ------------------------------------------------------------------------------
+# JSON-RPC Server Settings
+# ------------------------------------------------------------------------------
+# JSON-RPC listen port (default mainnet: 8332)
+rpcport=8332
+
+# JSON-RPC bind interface (strictly loopback for security)
+rpchost=127.0.0.1
+
+# HTTP Basic Authentication credentials for JSON-RPC access
+# WARNING: Always set strong credentials when RPC is exposed to reverse proxies!
+rpcuser=blockcore_rpc_admin
+rpcpassword=GENERATE_SECURE_RANDOM_PASSWORD_HERE
+
+# ------------------------------------------------------------------------------
+# Process & Logging Options
+# ------------------------------------------------------------------------------
+# Run process in background (0 when run inside Docker containers)
+daemon=0
+
+# Enable verbose debug logging in blockcore.log (0 = info, 1 = debug)
+debug=0
+
+# ------------------------------------------------------------------------------
+# P2P Bootstrap Seed Nodes (Optional host:port overrides)
+# ------------------------------------------------------------------------------
+# seed=13.52.204.14:9333
+# seed=18.222.10.87:9333

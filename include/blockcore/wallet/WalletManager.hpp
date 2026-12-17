@@ -7,7 +7,9 @@
 
 #include <memory>
 #include <mutex>
+#include <span>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace blockchain::wallet {
@@ -29,8 +31,8 @@ public:
                                                Amount fee,
                                                size_t ring_size = 11) -> Result<std::unique_ptr<core::Transaction>>;
 
-
-
+    /// Restore UTXOs from an unconfirmed transaction if broadcast/mempool fails
+    void revertPendingSpend(std::span<const core::TxOutPoint> outpoints);
 
     [[nodiscard]] auto getWallet() const -> std::shared_ptr<Wallet> { return wallet_; }
 
@@ -40,8 +42,14 @@ private:
 
     mutable std::mutex mutex_;
 
-    /// Track unspent outputs owned by this wallet
-    std::unordered_map<core::TxOutPoint, core::TxOutput, core::TxOutPointHash> utxos_;
+    /// Track unspent outputs owned by this wallet (synchronized with chain_)
+    mutable std::unordered_map<core::TxOutPoint, core::TxOutput, core::TxOutPointHash> utxos_;
+
+    /// Track UTXOs spent in unconfirmed local transactions until confirmed on chain
+    mutable std::unordered_set<core::TxOutPoint, core::TxOutPointHash> pending_spent_utxos_;
+
+    /// Refresh utxos_ from chain_ without violating Chain->WalletManager lock ordering
+    void syncFromChain() const;
 
     /// Called when the Chain accepts a new block
     void onBlockAccepted(const core::SharedBlock& block, BlockHeight height);

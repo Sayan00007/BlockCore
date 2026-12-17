@@ -1,0 +1,117 @@
+# ==============================================================================
+# BlockCore — Production Docker Compose Orchestration
+# Architecture:
+#   - blockcore_node: Hardened C++ blockchain node daemon (P2P on WAN, RPC internal)
+#   - nginx: Reverse proxy with rate limiting, CORS headers, & static web wallet
+#            (shares network namespace with blockcore_node for zero-hop loopback RPC)
+#   - cloudflared: Secure outbound encrypted tunnel to Cloudflare Edge CDN (Zero Trust)
+# ==============================================================================
+
+services:
+  # ----------------------------------------------------------------------------
+  # 1. C++ Blockchain Node Daemon
+  # ----------------------------------------------------------------------------
+  blockcore_node:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.node
+      target: runtime
+    image: blockcore/node:latest
+    container_name: blockcore_node
+    restart: unless-stopped
+    ports:
+      # P2P consensus wire protocol open to public internet
+      - "${P2P_PORT:-9333}:9333"
+      # Ingress HTTP/HTTPS ports for Nginx (shares network namespace with blockcore_node)
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      # Note: RPC port 8332 is intentionally NOT exposed to host interface
+      # It is accessible strictly via internal loopback 127.0.0.1:8332 by nginx
+    volumes:
+      # Host bind mount ensuring blockcore.conf and blockchain data persist on host
+      - ${BLOCKCORE_DATA_DIR:-./data/blockcore}:/data/blockcore
+    command:
+      - "--datadir=/data/blockcore"
+      - "--port=9333"
+      - "--rpcport=8332"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -f -X POST http://127.0.0.1:8332/ -H \"Content-Type: application/json\" -d '{\"jsonrpc\":\"2.0\",\"method\":\"getblockchaininfo\",\"params\":[],\"id\":1}' > /dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - blockcore_internal
+      - blockcore_public
+    deploy:
+      resources:
+        limits:
+          cpus: "3.5"
+          memory: 16G
+        reservations:
+          cpus: "1.0"
+          memory: 2G
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "5"
+
+  # ----------------------------------------------------------------------------
+  # 2. Nginx Reverse Proxy & Web Wallet Server
+  # ----------------------------------------------------------------------------
+  nginx:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.wallet
+      target: runtime
+    image: blockcore/wallet:latest
+    container_name: blockcore_nginx
+    restart: unless-stopped
+    # Share network namespace with blockcore_node to reach 127.0.0.1:8332 on loopback
+    network_mode: "service:blockcore_node"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      blockcore_node:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "3"
+
+  # ----------------------------------------------------------------------------
+  # 3. Cloudflare Tunnel Agent (Outbound HTTPS Ingress)
+  # ----------------------------------------------------------------------------
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: blockcore_cloudflared
+    restart: unless-stopped
+    # Share network namespace with blockcore_node & nginx
+    network_mode: "service:blockcore_node"
+    command: tunnel run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:-}
+    volumes:
+      # Mount directory containing config.yml and <TUNNEL_ID>.json credentials
+      - ./cloudflared:/etc/cloudflared:ro
+    depends_on:
+      nginx:
+        condition: service_healthy
+    profiles:
+      - tunnel
+      - default
+
+networks:
+  blockcore_internal:
+    driver: bridge
+    internal: false
+  blockcore_public:
+    driver: bridge

@@ -8,8 +8,30 @@
 
 namespace blockchain::wallet {
 
+namespace {
+
+void pushScriptData(ByteVec& script, ByteSpan data) {
+    const std::size_t len = data.size();
+    if (len <= 0x4B) {
+        script.push_back(static_cast<std::byte>(len));
+    } else if (len <= 0xFF) {
+        script.push_back(std::byte{0x4C}); // OP_PUSHDATA1
+        script.push_back(static_cast<std::byte>(len));
+    } else {
+        script.push_back(std::byte{0x4D}); // OP_PUSHDATA2 (16-bit LE)
+        script.push_back(static_cast<std::byte>(len & 0xFF));
+        script.push_back(static_cast<std::byte>((len >> 8) & 0xFF));
+    }
+    script.insert(script.end(), data.begin(), data.end());
+}
+
+} // namespace
+
 WalletManager::WalletManager(std::shared_ptr<Wallet> wallet, core::Chain& chain)
     : wallet_(std::move(wallet)), chain_(chain) {
+
+    // Initial sync with existing chain state
+    syncFromChain();
 
     // Subscribe to new blocks
     chain_.onBlockAccepted([this](const core::SharedBlock& block, BlockHeight height) {
@@ -17,7 +39,38 @@ WalletManager::WalletManager(std::shared_ptr<Wallet> wallet, core::Chain& chain)
     });
 }
 
+void WalletManager::syncFromChain() const {
+    if (!wallet_) return;
+    auto wallet_addresses = wallet_->getAddresses();
+
+    // Query Chain outside WalletManager::mutex_ to preserve strict Chain -> WalletManager lock order
+    std::unordered_map<core::TxOutPoint, core::TxOutput, core::TxOutPointHash> chain_utxos;
+    for (const auto& addr : wallet_addresses) {
+        auto addr_utxos = chain_.getUtxosByAddress(addr);
+        for (const auto& [outpoint, entry] : addr_utxos) {
+            chain_utxos.emplace(outpoint, entry.output);
+        }
+    }
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto it = pending_spent_utxos_.begin(); it != pending_spent_utxos_.end(); ) {
+        if (!chain_utxos.contains(*it)) {
+            it = pending_spent_utxos_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    utxos_.clear();
+    for (auto& [outpoint, output] : chain_utxos) {
+        if (!pending_spent_utxos_.contains(outpoint)) {
+            utxos_.emplace(outpoint, std::move(output));
+        }
+    }
+}
+
 auto WalletManager::getBalance() const -> Amount {
+    syncFromChain();
     std::lock_guard<std::mutex> lock(mutex_);
     Amount total = 0;
     for (const auto& [outpoint, utxo] : utxos_) {
@@ -29,6 +82,7 @@ auto WalletManager::getBalance() const -> Amount {
 auto WalletManager::createTransaction(const core::Address& to_address, 
                                       Amount amount, 
                                       Amount fee) -> Result<std::unique_ptr<core::Transaction>> {
+    syncFromChain();
     std::lock_guard<std::mutex> lock(mutex_);
 
     Amount target_amount = amount + fee;
@@ -150,12 +204,8 @@ auto WalletManager::createTransaction(const core::Address& to_address,
 
         // ScriptSig: [Push length] [Signature] [Push length] [PublicKey]
         auto& script = inputs[i].signature_script;
-        
-        script.push_back(static_cast<std::byte>(sig_res.value().size()));
-        script.insert(script.end(), sig_res.value().begin(), sig_res.value().end());
-        
-        script.push_back(static_cast<std::byte>(pub_key_res.value().size()));
-        script.insert(script.end(), pub_key_res.value().begin(), pub_key_res.value().end());
+        pushScriptData(script, sig_res.value());
+        pushScriptData(script, pub_key_res.value());
     }
 
     auto tx = std::make_unique<core::Transaction>(std::move(inputs), std::move(outputs));
@@ -163,9 +213,20 @@ auto WalletManager::createTransaction(const core::Address& to_address,
     // Remove used UTXOs from wallet's active set immediately (optimistic update)
     for (const auto& outpoint : selected_utxos) {
         utxos_.erase(outpoint);
+        pending_spent_utxos_.insert(outpoint);
     }
 
     return tx;
+}
+
+void WalletManager::revertPendingSpend(std::span<const core::TxOutPoint> outpoints) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (const auto& outpoint : outpoints) {
+            pending_spent_utxos_.erase(outpoint);
+        }
+    }
+    syncFromChain();
 }
 
 void WalletManager::onBlockAccepted(const core::SharedBlock& block, BlockHeight height) {
@@ -179,6 +240,7 @@ void WalletManager::onBlockAccepted(const core::SharedBlock& block, BlockHeight 
         // 1. Remove spent UTXOs
         for (const auto& input : tx.inputs()) {
             utxos_.erase(input.prev_output);
+            pending_spent_utxos_.erase(input.prev_output);
         }
 
         // 2. Add received UTXOs
@@ -217,6 +279,7 @@ auto WalletManager::createRingCtTransaction(const core::Address& to_address,
                                             Amount amount, 
                                             Amount fee,
                                             size_t ring_size) -> Result<std::unique_ptr<core::Transaction>> {
+    syncFromChain();
     std::lock_guard<std::mutex> lock(mutex_);
 
     Amount target_amount = amount + fee;
@@ -328,6 +391,7 @@ auto WalletManager::createRingCtTransaction(const core::Address& to_address,
 
     for (const auto& outpoint : selected_utxos) {
         utxos_.erase(outpoint);
+        pending_spent_utxos_.insert(outpoint);
     }
 
     return tx;

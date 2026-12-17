@@ -1,0 +1,43 @@
+# ==============================================================================
+# BlockCore — Cloudflare Tunnel Ingress Configuration Template
+# Outbound-only tunnel connecting OCI Always Free VPS to Cloudflare Anycast Edge
+# Eliminates open inbound RPC ports and provides automatic TLS termination.
+#
+# Usage:
+#   export TUNNEL_ID="<your-tunnel-uuid>"
+#   export DOMAIN="<your-domain.com>"
+#   envsubst < deploy/cloudflared.yml.template > deploy/cloudflared/config.yml
+# ==============================================================================
+
+# Tunnel UUID obtained from: cloudflared tunnel create <tunnel-name>
+tunnel: ${TUNNEL_ID}
+
+# Path to tunnel credential JSON file inside container (/etc/cloudflared mounted from ./cloudflared)
+credentials-file: /etc/cloudflared/${TUNNEL_ID}.json
+
+# Optional Prometheus metrics for monitoring tunnel health
+metrics: 0.0.0.0:2000
+loglevel: info
+
+# Ingress routing rules (evaluated in order from top to bottom)
+ingress:
+  # 1. Dedicated Public RPC Endpoint
+  # Exposes the rate-limited /rpc proxy via HTTPS (e.g. https://rpc.blockcore.network)
+  - hostname: rpc.${DOMAIN}
+    service: http://127.0.0.1:80
+    originRequest:
+      connectTimeout: 15s
+      noTLSVerify: false
+      httpHostHeader: rpc.${DOMAIN}
+
+  # 2. Web Wallet Frontend (Unified Host Mode)
+  # Exposes the Web Wallet UI via HTTPS (e.g. https://wallet.blockcore.network)
+  - hostname: wallet.${DOMAIN}
+    service: http://127.0.0.1:80
+    originRequest:
+      connectTimeout: 15s
+      noTLSVerify: false
+      httpHostHeader: wallet.${DOMAIN}
+
+  # 3. Catch-all fallback rule (mandatory for Cloudflare Tunnel)
+  - service: http_status:404

@@ -2,6 +2,7 @@
 #include "blockcore/vm/WasmHost.hpp"
 #include <openssl/ripemd.h>
 #include <openssl/sha.h>
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 
@@ -21,6 +22,22 @@ namespace blockchain::core {
     ByteVec pkh(20);
     std::memcpy(pkh.data(), full_hash.data(), 20);
     return pkh;
+}
+
+[[nodiscard]] static auto bytesToHexPrefix(ByteSpan data, size_t max_bytes = 20) -> std::string {
+    static constexpr char kHex[] = "0123456789abcdef";
+    const size_t limit = (std::min)(data.size(), max_bytes);
+    std::string out;
+    out.reserve(limit * 2 + 3);
+    for (size_t i = 0; i < limit; ++i) {
+        const auto v = static_cast<uint8_t>(data[i]);
+        out.push_back(kHex[(v >> 4) & 0x0F]);
+        out.push_back(kHex[v & 0x0F]);
+    }
+    if (data.size() > max_bytes) {
+        out += "...";
+    }
+    return out;
 }
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -80,9 +97,24 @@ auto ScriptInterpreter::executeScript(
     while (pc < script.size()) {
         uint8_t opcode = static_cast<uint8_t>(script[pc++]);
 
-        // Push data (0x01 - 0x4B)
-        if (opcode >= 0x01 && opcode <= 0x4B) {
+        // Push data (0x01 - 0x4B direct, 0x4C OP_PUSHDATA1, 0x4D OP_PUSHDATA2)
+        if ((opcode >= 0x01 && opcode <= 0x4B) ||
+            opcode == static_cast<uint8_t>(Opcode::OP_PUSHDATA1) ||
+            opcode == static_cast<uint8_t>(Opcode::OP_PUSHDATA2)) {
             size_t push_len = opcode;
+            if (opcode == static_cast<uint8_t>(Opcode::OP_PUSHDATA1)) {
+                if (pc + 1 > script.size()) {
+                    return makeError(ErrorCode::kInvalidSignature, "Script error: OP_PUSHDATA1 missing length");
+                }
+                push_len = static_cast<uint8_t>(script[pc++]);
+            } else if (opcode == static_cast<uint8_t>(Opcode::OP_PUSHDATA2)) {
+                if (pc + 2 > script.size()) {
+                    return makeError(ErrorCode::kInvalidSignature, "Script error: OP_PUSHDATA2 missing length");
+                }
+                push_len = static_cast<size_t>(static_cast<uint8_t>(script[pc])) |
+                           (static_cast<size_t>(static_cast<uint8_t>(script[pc + 1])) << 8);
+                pc += 2;
+            }
             if (pc + push_len > script.size()) {
                 return makeError(ErrorCode::kInvalidSignature, "Script error: push data out of bounds");
             }
@@ -117,7 +149,12 @@ auto ScriptInterpreter::executeScript(
             }
 
             if (opcode == static_cast<uint8_t>(Opcode::OP_EQUALVERIFY)) {
-                if (!equal) return makeError(ErrorCode::kInvalidSignature, "OP_EQUALVERIFY failed");
+                if (!equal) {
+                    return makeError(ErrorCode::kInvalidSignature,
+                        "OP_EQUALVERIFY failed (got " + std::to_string(b.size()) +
+                        "B [" + bytesToHexPrefix(b) + "], expected " + std::to_string(a.size()) +
+                        "B [" + bytesToHexPrefix(a) + "])");
+                }
             } else {
                 ByteVec res_val(1, equal ? std::byte{1} : std::byte{0});
                 stack.push_back(std::move(res_val));

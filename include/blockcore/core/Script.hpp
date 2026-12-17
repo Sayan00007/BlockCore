@@ -16,8 +16,12 @@
 namespace blockchain::core {
 
 enum class Opcode : uint8_t {
-    // Data push operations (simplified: we just assume if byte <= 0x4B, it's a push of that many bytes)
-    // Here we define the actual execution opcodes:
+    // Data push operations (0x01..0x4B = push length bytes directly)
+    OP_PUSHDATA1    = 0x4C,
+    OP_PUSHDATA2    = 0x4D,
+    OP_PUSHDATA4    = 0x4E,
+
+    // Execution opcodes:
     OP_DUP          = 0x76,
     OP_EQUAL        = 0x87,
     OP_EQUALVERIFY  = 0x88,

@@ -27,6 +27,20 @@ constexpr int RPC_METHOD_NOT_FOUND = -32601;
 constexpr int RPC_INVALID_PARAMS = -32602;
 constexpr int RPC_INTERNAL_ERROR = -32603;
 
+namespace {
+
+/// Persists wallet state synchronously to the active `<datadir>/wallet.dat`
+/// because AsioNetworkProtocol occupies ThreadPool workers with `ioc_.run()`.
+void saveWalletToActiveDataDir(const wallet::Wallet& wallet, const char* caller) {
+    std::string data_dir = util::Config::instance().getString("datadir", "./data");
+    std::string wallet_path = data_dir.empty() ? "wallet.dat" : data_dir + "/wallet.dat";
+    if (auto res = wallet.save(wallet_path); !res) {
+        LOG_WARN("Failed to save " + wallet_path + " during " + caller);
+    }
+}
+
+} // namespace
+
 struct RpcServer::Impl {
     core::Chain& chain;
     core::Mempool& mempool;
@@ -430,13 +444,7 @@ json RpcServer::Impl::getnewaddress(const json& params) {
         throw std::runtime_error("Failed to generate address");
     }
 
-    // Attempt to save wallet asynchronously
-    thread_pool.submit([wallet = wallet_manager->getWallet()]() {
-        auto res = wallet->save("wallet.dat");
-        if (!res) {
-            LOG_WARN("Failed to save wallet.dat during getnewaddress RPC");
-        }
-    });
+    saveWalletToActiveDataDir(*wallet_manager->getWallet(), "getnewaddress RPC");
 
     return addr_res.value().toString();
 }
@@ -481,9 +489,16 @@ json RpcServer::Impl::sendtoaddress(const json& params) {
     auto tx = std::move(*tx_res.value());
     std::string tx_hash = core::crypto::hashToHex(tx.hash());
 
-    // Add to local mempool (move tx)
+    std::vector<core::TxOutPoint> spent_outpoints;
+    spent_outpoints.reserve(tx.inputs().size());
+    for (const auto& in : tx.inputs()) {
+        spent_outpoints.push_back(in.prev_output);
+    }
+
+    // Add to local mempool (move tx); revert optimistic spend if rejected
     Hash256 raw_hash = tx.hash();
     if (auto res = mempool.addTransaction(std::move(tx)); !res) {
+        wallet_manager->revertPendingSpend(spent_outpoints);
         throw std::runtime_error("Failed to add transaction to mempool: " + std::string(res.error().message()));
     }
 
@@ -696,13 +711,7 @@ json RpcServer::Impl::importmnemonic(const json& params) {
         throw std::runtime_error("Failed to import mnemonic: " + std::string(res.error().message()));
     }
     
-    // Save imported wallet
-    thread_pool.submit([wallet = wallet_manager->getWallet()]() {
-        auto save_res = wallet->save("wallet.dat");
-        if (!save_res) {
-            LOG_WARN("Failed to save wallet.dat during importmnemonic RPC");
-        }
-    });
+    saveWalletToActiveDataDir(*wallet_manager->getWallet(), "importmnemonic RPC");
     
     return true;
 }

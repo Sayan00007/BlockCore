@@ -306,6 +306,10 @@ auto Chain::validateTransaction(const Transaction& tx) const -> VoidResult {
                         tx,
                         static_cast<std::uint32_t>(i),
                         it->second.output.value); !res) {
+                    LOG_WARN("Script evaluation failed on input " + std::to_string(i) +
+                             " (sig_script=" + std::to_string(input.signature_script.size()) +
+                             "B, pubkey_script=" + std::to_string(it->second.output.pubkey_script.size()) +
+                             "B): " + std::string(res.error().message()));
                     return res;
                 }
             }

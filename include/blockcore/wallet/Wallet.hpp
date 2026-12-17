@@ -9,6 +9,7 @@
 #include <vector>
 #include <unordered_map>
 #include <optional>
+#include <mutex>
 
 namespace std {
     template <>
@@ -38,7 +39,10 @@ public:
     auto initializeFromMnemonic(std::string_view mnemonic, std::string_view passphrase = "") -> Result<void>;
 
     /// Gets the wallet's mnemonic phrase (if not encrypted/locked)
-    [[nodiscard]] auto getMnemonic() const -> std::string { return mnemonic_; }
+    [[nodiscard]] auto getMnemonic() const -> std::string {
+        std::lock_guard<std::recursive_mutex> lock(mutex_);
+        return mnemonic_;
+    }
 
     /// Loads the wallet from the specified file
     auto load(const std::string& filepath) -> Result<void>;
@@ -84,6 +88,8 @@ private:
     // Standalone keys for algorithms that don't support HD derivation (like Dilithium)
     // Map of Address -> pair(PublicKey, PrivateKey)
     std::unordered_map<core::Address, std::pair<ByteVec, ByteVec>> standalone_keys_;
+
+    mutable std::recursive_mutex mutex_;
 };
 
 } // namespace blockchain::wallet

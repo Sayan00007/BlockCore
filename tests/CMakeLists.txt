@@ -41,6 +41,7 @@ blockcore_add_test(test_wallet_manager
     wallet/test_wallet_manager.cpp
     BlockCore::Wallet
     BlockCore::Storage
+    BlockCore::Mining
 )
 
 # ==============================================================================

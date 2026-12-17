@@ -51,6 +51,7 @@ auto hexDecode(std::string_view hex) -> std::optional<ByteVec> {
 } // namespace
 
 auto Wallet::initializeNew() -> Result<void> {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     ByteVec entropy(16); // 128-bit entropy = 12 words
     if (RAND_bytes(reinterpret_cast<unsigned char*>(entropy.data()), static_cast<int>(entropy.size())) != 1) {
         return makeError(ErrorCode::kSigningFailed, "Failed to generate randomness");
@@ -63,6 +64,7 @@ auto Wallet::initializeNew() -> Result<void> {
 }
 
 auto Wallet::initializeFromMnemonic(std::string_view mnemonic, std::string_view passphrase) -> Result<void> {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     auto seed_res = BIP39::mnemonicToSeed(mnemonic, passphrase);
     if (!seed_res) return std::unexpected(seed_res.error());
 
@@ -79,6 +81,7 @@ auto Wallet::initializeFromMnemonic(std::string_view mnemonic, std::string_view 
 }
 
 auto Wallet::load(const std::string& filepath) -> Result<void> {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     std::ifstream file(filepath);
     if (!file.is_open()) {
         return makeError(ErrorCode::kStorageReadFailed, "Could not open wallet file");
@@ -127,6 +130,7 @@ auto Wallet::load(const std::string& filepath) -> Result<void> {
 }
 
 auto Wallet::save(const std::string& filepath) const -> Result<void> {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     std::ofstream file(filepath, std::ios::trunc);
     if (!file.is_open()) {
         return makeError(ErrorCode::kStorageWriteFailed, "Could not open wallet file for writing");
@@ -153,6 +157,7 @@ auto Wallet::deriveKey(uint32_t index) const -> Result<HDNode> {
 }
 
 auto Wallet::generateNewAddress(core::AddressType type) -> Result<core::Address> {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (type == core::AddressType::PQC) {
         auto keypair_res = core::crypto::generateKeyPair(core::crypto::SignatureScheme::DILITHIUM2);
         if (!keypair_res) return std::unexpected(keypair_res.error());
@@ -179,6 +184,7 @@ auto Wallet::generateNewAddress(core::AddressType type) -> Result<core::Address>
 }
 
 auto Wallet::getAddresses() const -> std::vector<core::Address> {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     std::vector<core::Address> addrs;
     addrs.reserve(derived_keys_.size() + standalone_keys_.size());
     for (const auto& [addr, _] : derived_keys_) {
@@ -191,11 +197,13 @@ auto Wallet::getAddresses() const -> std::vector<core::Address> {
 }
 
 auto Wallet::hasAddress(const core::Address& address) const -> bool {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (derived_keys_.find(address) != derived_keys_.end()) return true;
     return standalone_keys_.find(address) != standalone_keys_.end();
 }
 
 auto Wallet::sign(const core::Address& address, const Hash256& hash) const -> Result<ByteVec> {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     auto st_it = standalone_keys_.find(address);
     if (st_it != standalone_keys_.end()) {
         return core::crypto::sign(hash, st_it->second.second); // second is private_key
@@ -213,6 +221,7 @@ auto Wallet::sign(const core::Address& address, const Hash256& hash) const -> Re
 }
 
 auto Wallet::getPublicKey(const core::Address& address) const -> Result<ByteVec> {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     auto st_it = standalone_keys_.find(address);
     if (st_it != standalone_keys_.end()) {
         return st_it->second.first; // first is public_key
@@ -230,6 +239,7 @@ auto Wallet::getPublicKey(const core::Address& address) const -> Result<ByteVec>
 }
 
 auto Wallet::generateKeyImage(const core::Address& address) const -> Result<KeyImage> {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     auto st_it = standalone_keys_.find(address);
     if (st_it != standalone_keys_.end()) {
         return core::crypto::generateKeyImage(st_it->second.second);
@@ -250,6 +260,7 @@ auto Wallet::generateRingSignature(const core::Address& address,
                                    const Hash256& message_hash, 
                                    std::span<const ByteVec> ring_pubkeys, 
                                    std::size_t real_index) const -> Result<RingSignature> {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     auto st_it = standalone_keys_.find(address);
     if (st_it != standalone_keys_.end()) {
         return core::crypto::generateRingSignature(message_hash, st_it->second.second, ring_pubkeys, real_index);

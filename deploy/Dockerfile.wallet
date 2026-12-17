@@ -1,0 +1,54 @@
+# ==============================================================================
+# BlockCore — Production Multi-Stage Dockerfile (Web Wallet UI)
+# Stages: builder (Node.js Next.js static export) → runtime (Nginx Alpine)
+# ==============================================================================
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Stage 1: BUILDER — Build Next.js static export
+# ──────────────────────────────────────────────────────────────────────────────
+FROM node:20-alpine AS builder
+
+LABEL stage="builder"
+
+WORKDIR /app
+
+# Install dependencies first for layer caching
+COPY wallet-ui/package*.json ./
+RUN npm ci
+
+# Copy configuration and source files
+COPY wallet-ui/tsconfig.json ./
+COPY wallet-ui/next.config.ts ./
+COPY wallet-ui/eslint.config.mjs ./
+COPY wallet-ui/public/ public/
+COPY wallet-ui/src/ src/
+
+# Build argument for RPC URL default (relative /rpc works with reverse proxy)
+ARG NEXT_PUBLIC_RPC_URL=/rpc
+ENV NEXT_PUBLIC_RPC_URL=${NEXT_PUBLIC_RPC_URL}
+
+# Build static output to /app/out
+RUN npm run build
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Stage 2: RUNTIME — High-performance static web server
+# ──────────────────────────────────────────────────────────────────────────────
+FROM nginx:1.27-alpine AS runtime
+
+LABEL maintainer="BlockCore Infrastructure Team"
+LABEL description="BlockCore Web Wallet UI — Production Static Web Server"
+
+# Remove default Nginx welcome page
+RUN rm -rf /usr/share/nginx/html/*
+
+# Copy compiled static export from builder
+COPY --from=builder /app/out /usr/share/nginx/html
+
+# Expose HTTP port 80
+EXPOSE 80
+
+# Health check verifying local static file serving
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=5s \
+    CMD wget -q -O /dev/null http://127.0.0.1:80/ || exit 1
+
+CMD ["nginx", "-g", "daemon off;"]

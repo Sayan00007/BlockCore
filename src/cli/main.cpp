@@ -196,8 +196,18 @@ int main(int argc, char** argv) {
         auto wallet = std::make_shared<wallet::Wallet>();
         std::string wallet_path = data_dir.empty() ? "wallet.dat" : data_dir + "/wallet.dat";
         auto load_res = wallet->load(wallet_path);
-        if (!load_res && load_res.error().code() != ErrorCode::kStorageReadFailed) {
-            LOG_WARN("Failed to load wallet: " + std::string(load_res.error().message()));
+        if (!load_res) {
+            if (load_res.error().code() == ErrorCode::kStorageReadFailed) {
+                // Initialize a new wallet
+                if (auto init_res = wallet->initializeNew(); init_res) {
+                    LOG_INFO("New wallet initialized (saved to " + wallet_path + ")");
+                    auto _ = wallet->save(wallet_path);
+                } else {
+                    LOG_WARN("Failed to initialize new wallet: " + std::string(init_res.error().message()));
+                }
+            } else {
+                LOG_WARN("Failed to load wallet: " + std::string(load_res.error().message()));
+            }
         }
 
         auto wallet_manager = std::make_shared<wallet::WalletManager>(wallet, chain);
@@ -261,7 +271,14 @@ int main(int argc, char** argv) {
                 return 1;
             }
 
+            std::vector<core::TxOutPoint> spent_outpoints;
+            spent_outpoints.reserve(tx_res.value()->inputs().size());
+            for (const auto& in : tx_res.value()->inputs()) {
+                spent_outpoints.push_back(in.prev_output);
+            }
+
             if (auto add_res = mempool.addTransaction(std::move(*tx_res.value())); !add_res) {
+                wallet_manager->revertPendingSpend(spent_outpoints);
                 LOG_FATAL("Failed to add transaction to mempool: " + std::string(add_res.error().message()));
                 return 1;
             }
